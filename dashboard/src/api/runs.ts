@@ -109,6 +109,9 @@ export function summarize(ctx: Context, job: any) {
     name: job.name || null,
     job_type: job.job_type || null,
     status: job.status || null,
+    /** What a running job is doing (training, eval, ...), when its trainer reports it. */
+    phase: typeof job.phase === 'string' && job.phase ? job.phase : null,
+    phase_at: iso(job.phase_at),
     created_at: iso(job.create_date) || iso(job.created_at) || objectIdIso(job._id),
     started_at: iso(job.started_at),
     ended_at: iso(job.ended_at),
@@ -262,15 +265,74 @@ export function mediaUrl(stored: string): string {
   return '/media?path=' + encodeURIComponent(stored);
 }
 
-export function media(job: any) {
-  const clips = (Array.isArray(job.videos) ? job.videos : [])
-    .filter((v: any) => v && typeof v.path === 'string')
-    .map((v: any) => ({
-      iteration: typeof v.iteration === 'number' ? v.iteration : null,
-      url: mediaUrl(v.path),
-      gif_url: typeof v.gif === 'string' ? mediaUrl(v.gif) : null,
-    }))
-    .sort((a: any, b: any) => (a.iteration || 0) - (b.iteration || 0));
+/** Reverse of localPath: host file under a media root → trainer-stored path. */
+function storedFromLocal(ctx: Context, local: string): string | null {
+  const resolved = path.resolve(local);
+  for (const [prefix, root] of ctx.mediaRoots()) {
+    const rootResolved = path.resolve(root);
+    if (resolved === rootResolved || resolved.startsWith(rootResolved + path.sep)) {
+      const rel = path.relative(rootResolved, resolved).split(path.sep).join('/');
+      return prefix + rel;
+    }
+  }
+  return null;
+}
+
+const CLIP_FILE = /^clip_(\d+)\.mp4$/;
+
+/** Clips already on disk under an mjlab run dir (watcher / mid-render). */
+function diskClips(ctx: Context, job: any): Array<{ iteration: number; path: string; gif: string | null }> {
+  if (!isMjlab(ctx, robotOf(job))) return [];
+  const out: Array<{ iteration: number; path: string; gif: string | null }> = [];
+  for (const dir of localRunDirs(ctx, job)) {
+    const clipsDir = path.join(dir, 'clips');
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(clipsDir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const m = CLIP_FILE.exec(name);
+      if (!m) continue;
+      const mp4Local = path.join(clipsDir, name);
+      try {
+        if (!fs.statSync(mp4Local).isFile() || fs.statSync(mp4Local).size < 1) continue;
+      } catch {
+        continue;
+      }
+      const stored = storedFromLocal(ctx, mp4Local);
+      if (!stored) continue;
+      const gifLocal = mp4Local.replace(/\.mp4$/, '.gif');
+      let gif: string | null = null;
+      try {
+        if (fs.statSync(gifLocal).isFile()) gif = storedFromLocal(ctx, gifLocal);
+      } catch { /* no gif yet */ }
+      out.push({ iteration: parseInt(m[1], 10), path: stored, gif });
+    }
+  }
+  return out;
+}
+
+export function media(job: any, ctx?: Context) {
+  const byIter = new Map<number, { iteration: number | null; url: string; gif_url: string | null }>();
+  const add = (iteration: number | null, path: string, gif: string | null) => {
+    const key = iteration == null ? Number.MIN_SAFE_INTEGER : iteration;
+    byIter.set(key, {
+      iteration,
+      url: mediaUrl(path),
+      gif_url: gif ? mediaUrl(gif) : null,
+    });
+  };
+  for (const v of Array.isArray(job.videos) ? job.videos : []) {
+    if (v && typeof v.path === 'string') add(typeof v.iteration === 'number' ? v.iteration : null, v.path, typeof v.gif === 'string' ? v.gif : null);
+  }
+  // Live / mid-render: also surface finished mp4s on disk before the worker
+  // writes them into job.videos (and while post-train render is still going).
+  if (ctx) {
+    for (const v of diskClips(ctx, job)) add(v.iteration, v.path, v.gif);
+  }
+  const clips = Array.from(byIter.values()).sort((a, b) => (a.iteration || 0) - (b.iteration || 0));
   const progress = typeof job.progress_video === 'string' ? job.progress_video : null;
   return {
     progress_video: progress ? mediaUrl(progress) : null,

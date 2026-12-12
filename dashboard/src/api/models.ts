@@ -23,6 +23,11 @@ export const MJLAB_METRICS: { [key: string]: { label: string; better: Better } }
   mean_return: { label: 'Mean return', better: 'higher' },
   mean_episode_length: { label: 'Episode length', better: 'higher' },
   mean_reward_per_step: { label: 'Reward per step', better: 'higher' },
+  // From an Episode_Metrics/goals term (tasks with gates, e.g. the JetRacer W-course).
+  goals_per_episode: { label: 'Goals per episode', better: 'higher' },
+  // Per-episode gate counts from the robot's evaluator (EpisodeCounters).
+  goals_total: { label: 'Goals (total)', better: 'higher' },
+  goals_last30: { label: 'Goals (last 30 episodes)', better: 'higher' },
 };
 
 export const DEFAULT_METRIC = { car: 'avg_goals_per_episode', mjlab: 'fall_rate' };

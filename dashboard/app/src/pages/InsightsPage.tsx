@@ -1,12 +1,13 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Copy, Info } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CellTip, ColorScale, WeaknessCanvas } from '../components/insights/WeaknessCanvas';
 import { toast } from '../components/feedback';
-import { StatusBadge, runTitle } from '../components/RunBits';
+import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Badge, Button, Card, CardHeader, Empty, Field, Input, Select, Spinner } from '../components/ui';
 import { api, insightsApi, keys, type GateStats, type WeaknessCell, type WeaknessLayer, type WeaknessMap } from '../lib/api';
+import { isMjlab, robotName, useRobots, useSelectedRobot } from '../lib/robots';
 import { cn, formatNumber, shortId, timeAgo } from '../lib/utils';
 
 export interface InsightsSearch { run?: string; layer?: WeaknessLayer }
@@ -17,7 +18,6 @@ export const WEAKNESS_LAYERS: { id: WeaknessLayer; label: string; about: string 
   { id: 'risk', label: 'Pre-crash risk', about: 'Share of visits within 30 steps of a crash: the approaches that end badly' },
   { id: 'visits', label: 'Traffic', about: 'How often the car passed through' },
 ];
-const CAR = 'roboracer';
 const DEBOUNCE_MS = 350;
 
 function useDebounced<T>(value: T, ms = DEBOUNCE_MS): T {
@@ -45,18 +45,43 @@ export function InsightsPage() {
   const [showGates, setShowGates] = useState(true);
   const [start, setStart] = useState({ weak_share: 0.25, lead: 1, top_k: 5 });
 
+  const [selectedRobot] = useSelectedRobot();
+  const { data: robotsData } = useRobots();
+  const capableRobots = (robotsData ?? []).filter((r) => r.supports?.weakness_map).map((r) => r.id);
+  const robotSupportsInsights = !selectedRobot || !robotsData || capableRobots.includes(selectedRobot);
+  const prevRobot = useRef(selectedRobot);
+  useEffect(() => {
+    if (prevRobot.current === selectedRobot) return;
+    prevRobot.current = selectedRobot;
+    if (search.run) setSearch({ run: undefined });
+  }, [selectedRobot]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const robotParam = selectedRobot || (capableRobots.length ? capableRobots.join(',') : undefined);
   const runs = useQuery({
-    queryKey: keys.runs({ robot: CAR, type: ['TRAIN'], limit: 100 }),
-    queryFn: () => api.runs({ robot: CAR, type: ['TRAIN'], limit: 100 }),
+    queryKey: keys.runs({ robot: robotParam, type: ['TRAIN', 'EVAL'], limit: 100 }),
+    queryFn: () => api.runs({ robot: robotParam, type: ['TRAIN', 'EVAL'], limit: 100 }),
+    enabled: robotSupportsInsights && (!!selectedRobot || capableRobots.length > 0),
     staleTime: 30_000,
   });
 
   const wq = useDebounced({
-    run: search.run, layer, bins, limit, min_visits: minVisits, threshold, w_crash: weights.crash, w_slow: weights.slow, w_risk: weights.risk,
+    run: search.run, robot: selectedRobot || undefined, layer, bins, limit, min_visits: minVisits, threshold, w_crash: weights.crash, w_slow: weights.slow, w_risk: weights.risk,
   });
-  const weakness = useQuery({ queryKey: keys.weakness(wq), queryFn: () => insightsApi.weakness(wq), placeholderData: keepPreviousData, staleTime: 60_000 });
-  const gq = useDebounced({ run: search.run, ...start });
-  const gates = useQuery({ queryKey: keys.gates(gq), queryFn: () => insightsApi.gates(gq), placeholderData: keepPreviousData, staleTime: 60_000 });
+  const weakness = useQuery({
+    queryKey: keys.weakness(wq),
+    queryFn: () => insightsApi.weakness(wq),
+    enabled: !!search.run || robotSupportsInsights,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
+  const gq = useDebounced({ run: search.run, robot: selectedRobot || undefined, ...start });
+  const gates = useQuery({
+    queryKey: keys.gates(gq),
+    queryFn: () => insightsApi.gates(gq),
+    enabled: !!search.run || robotSupportsInsights,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
 
   const runId = weakness.data?.run_id ?? search.run;
   useEffect(() => { setSelected(null); setFocus(null); }, [runId, bins]);
@@ -64,13 +89,29 @@ export function InsightsPage() {
   const layerInfo = WEAKNESS_LAYERS.find((l) => l.id === layer)!;
   const runOptions = runs.data?.items ?? [];
 
+  if (selectedRobot && robotsData && !robotSupportsInsights && !search.run) {
+    return (
+      <div className="mx-auto flex max-w-7xl flex-col gap-5 p-4 sm:p-8">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Insights</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Where on the track a run crashes, slows down or heads into trouble.</p>
+        </div>
+        <Empty title={`Weakness maps aren't enabled for ${robotName(robotsData, selectedRobot)}`}>
+          {capableRobots.length > 0
+            ? `Switch the sidebar robot to ${capableRobots.map((id) => robotName(robotsData, id)).join(' or ')} (or All robots).`
+            : 'No registered robot currently supports track weakness maps.'}
+        </Empty>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5 p-4 sm:p-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Insights</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Where on the track a car run crashes, slows down or heads into trouble, from its most recent episodes.
+            Where on the track a run crashes, slows down or heads into trouble, from its most recent episodes.
           </p>
         </div>
       </div>
@@ -81,7 +122,7 @@ export function InsightsPage() {
             {runId && !runOptions.some((r) => r.id === runId) && <option value={runId}>{weakness.data?.run ? runTitle(weakness.data.run) : 'Run'} · {shortId(runId)}</option>}
             {runOptions.map((r) => (
               <option key={r.id} value={r.id}>
-                {runTitle(r)} · {r.status === 'IN_PROGRESS' ? 'running' : r.status?.toLowerCase()} · {timeAgo(r.created_at)} · {shortId(r.id)}
+                {runTitle(r)} · {typeLabel(r.job_type)} · {r.status === 'IN_PROGRESS' ? 'running' : r.status?.toLowerCase()} · {timeAgo(r.created_at)} · {shortId(r.id)}
               </option>
             ))}
           </Select>
@@ -115,7 +156,11 @@ export function InsightsPage() {
               <Card className="flex min-w-0 flex-col gap-3 p-4">
                 <RunHeader data={weakness.data!} fetching={weakness.isFetching} />
                 {!map ? (
-                  <Empty title="No trajectory data for this run yet">Only finished episodes record a path, so a run that just started has nothing to show.</Empty>
+                  <Empty title="No trajectory data for this run yet">
+                    {weakness.data?.run && isMjlab(robotsData, weakness.data.run.robot)
+                      ? 'Finished episodes record trajectories at the end of training or during an EVAL run. Queue an EVAL on this run’s checkpoint to populate Insights.'
+                      : 'Only finished episodes record a path, so a run that just started has nothing to show.'}
+                  </Empty>
                 ) : <>
                   <WeaknessCanvas map={map} layer={layer} gates={showGates ? gates.data?.gates ?? null : null} selected={selected} onSelect={setSelected} focusHotspot={focus} />
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -167,9 +212,18 @@ function RunHeader({ data, fetching }: { data: WeaknessMap; fetching: boolean })
         <>
           <Link to="/runs/$runId" params={{ runId: data.run.id }} className="text-sm font-medium text-foreground hover:underline">{runTitle(data.run)}</Link>
           <StatusBadge status={data.run.status} />
+          <RobotBadge robot={data.run.robot} />
           {data.run.gym_name && data.run.gym_name !== runTitle(data.run) && <span>{data.run.gym_name}</span>}
         </>
       ) : <span className="text-sm font-medium text-foreground">Run {shortId(data.run_id)} <span className="text-xs font-normal text-muted-foreground">(deleted; its logs remain)</span></span>}
+      {data.source_eval_id && (
+        <span>
+          · via eval{' '}
+          <Link to="/runs/$runId" params={{ runId: data.source_eval_id }} className="font-mono hover:text-foreground hover:underline">
+            {shortId(data.source_eval_id)}
+          </Link>
+        </span>
+      )}
       <span>· {formatNumber(data.episodes)} episodes</span>
       {m && <span>· {formatNumber(m.crashed_episodes)} crashed, {formatNumber(m.goal_episodes)} reached a goal</span>}
       {fetching && <Spinner className="h-3 w-3" />}
@@ -302,7 +356,7 @@ function GateSection({ gates, loading, fetching, error, start, onStart }: {
             <p className="text-xs text-muted-foreground">Every other gate starts with probability {formatNumber(s.uniform_probability_other_gates * 100, 2)}%. Keep evaluation on uniform starts for a fair comparison.</p>
             <div className="flex items-start gap-2 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>The trainer can't apply this yet: Unity picks a uniformly random start gate on every reset. These are the experiment fields it would take.</span>
+              <span>The trainer can't apply this yet: resets use uniform starts on every reset. These are the experiment fields it would take.</span>
             </div>
             <div className="relative">
               <pre className="overflow-auto rounded-md bg-muted/50 p-2 pr-10 font-mono text-xs">{JSON.stringify(s.proposed_experiment_fields, null, 2)}</pre>

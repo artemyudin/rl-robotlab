@@ -1,0 +1,50 @@
+{
+  "name": "wCourseJetRacer-gym-fbx",
+  "source_scene": "unity6.6/Assets/Scenes/w-course-jetracer.unity",
+  "source_prefab": "unity6.6/Assets/JetRacer_Physics_wcourse.prefab",
+  "note": "Textured Blender wcourse-gym.fbx (Gen_Road/Curbs/Grass/Goals). Analytic goal_reached / goal_time_cost for goal-count-speed-v4.",
+  "si_scale": {
+    "sim_units_per_meter": 17.6,
+    "note": "JetRacer_Physics_wcourse BoxCollider length ~4.275 vs real 0.243 m"
+  },
+  "assets": {
+    "tiles": "tiles.json",
+    "centerline": "centerline.json",
+    "goals": "goals.json",
+    "meshes": [
+      "Track_Straight.obj",
+      "Track_Curve_A.obj",
+      "Track_Curve_A_Flipped.obj"
+    ],
+    "gym_road": "gym_road.obj",
+    "gym_curb_l": "gym_curb_l.obj",
+    "gym_curb_r": "gym_curb_r.obj",
+    "source_fbx": "wcourse-gym.fbx",
+    "gym_grass": "gym_grass.obj",
+    "mtl": "gym.mtl",
+    "textures": "textures/"
+  },
+  "goals": {
+    "count": 41,
+    "source": "Gen_Goal-1..41 cylinders in wcourse-gym.fbx",
+    "reward_terms": [
+      "goal_reached",
+      "goal_time_cost"
+    ],
+    "reward_design": "goal-count-speed-v4"
+  },
+  "si_meters": {
+    "patch_size": [
+      7.462782192230224,
+      14.195806312561036
+    ],
+    "corridor_width": 0.8,
+    "centerline_source": "Gen_Goal-1..41 ordered densify",
+    "origin_shift_m": [
+      -4.13139157295227,
+      -7.497903633117676
+    ]
+  },
+  "mjlab_task": "Mjlab-WCourse-Flat-JetRacer",
+  "source_fbx": "wcourse-gym.fbx"
+}

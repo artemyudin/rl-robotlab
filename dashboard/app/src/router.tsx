@@ -114,6 +114,7 @@ const lab = createRoute({
     status: str(s.status),
     q: str(s.q),
     agent: str(s.agent),
+    skill: str(s.skill),
     page: typeof s.page === 'number' && s.page > 1 ? Math.floor(s.page) : undefined,
   }),
 });

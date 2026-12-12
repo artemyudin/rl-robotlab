@@ -18,12 +18,32 @@ const trainerCmd = (n) => `cd /python_ws/src && python -u robotaxi.py --num-envs
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function unityClients() {
+  // PrivateMemorySize64 (not WorkingSet) is what drives Windows commit charge;
+  // the MuJoCo gym balloons private/virt while WS stays ~2 GB until Event 2004.
   const out = await powershell(['-Command',
     `ConvertTo-Json -Compress -InputObject @(Get-Process -Name '${UNITY_PROCESS}' -ErrorAction SilentlyContinue | `
-    + "Select-Object Id, Path, Responding, @{n='Started';e={$_.StartTime.ToString('o')}})"]);
+    + "Select-Object Id, Path, Responding, "
+    + "@{n='Started';e={$_.StartTime.ToString('o')}}, "
+    + "@{n='PrivateMB';e={[math]::Round($_.PrivateMemorySize64/1MB)}}, "
+    + "@{n='WorkingSetMB';e={[math]::Round($_.WorkingSet64/1MB)}}, "
+    + "@{n='VirtualMB';e={[math]::Round($_.VirtualMemorySize64/1MB)}})"]);
   return (JSON.parse(out.trim() || '[]') || []).map((p) => {
     const m = /instances[\\/](\d+)[\\/]/i.exec(p.Path || '');
-    return { pid: p.Id, instance: m ? Number(m[1]) : null, path: p.Path || null, started: p.Started || null, responding: p.Responding };
+    const privateMb = Number(p.PrivateMB) || 0;
+    const workingSetMb = Number(p.WorkingSetMB) || 0;
+    const virtualMb = Number(p.VirtualMB) || 0;
+    return {
+      pid: p.Id,
+      instance: m ? Number(m[1]) : null,
+      path: p.Path || null,
+      started: p.Started || null,
+      responding: p.Responding,
+      private_mb: privateMb,
+      private_gb: Math.round((privateMb / 1024) * 100) / 100,
+      working_set_mb: workingSetMb,
+      virtual_mb: virtualMb,
+      virtual_gb: Math.round((virtualMb / 1024) * 100) / 100,
+    };
   }).sort((a, b) => (a.instance ?? 99) - (b.instance ?? 99));
 }
 
@@ -119,10 +139,17 @@ async function status() {
     notes.push(`Trainer expects ${trainer.num_envs} client(s) but ${clients.length} are running; its next car job will hang on reset.`);
   }
   if (clients.some((c) => c.responding === false)) notes.push('A Unity client is not responding.');
+  const hot = clients.filter((c) => (c.private_gb || 0) >= 12);
+  if (hot.length) {
+    notes.push(`${hot.length} Unity client(s) at >=12 GB private memory `
+      + `(${hot.map((c) => `#${c.instance ?? '?'} ${c.private_gb} GB`).join(', ')}); `
+      + 'supervisors should recycle above MaxPrivateMemoryGB (default 12).');
+  }
   const wanted = desired.find((r) => r.index === '*' && r.file_path) || desired.find((r) => r.file_path) || null;
   return {
     unity_clients: clients,
     client_count: clients.length,
+    private_gb_total: Math.round(clients.reduce((s, c) => s + (c.private_gb || 0), 0) * 100) / 100,
     trainer,
     ...(procs.length > 1 ? { extra_trainers: procs.slice(1) } : {}),
     in_sync: !!trainer && procs.length === 1 && trainer.num_envs === clients.length,

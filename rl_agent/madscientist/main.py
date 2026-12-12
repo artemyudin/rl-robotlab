@@ -52,6 +52,7 @@ from . import judge
 from . import orchestrator
 from . import outcome_ingester
 from . import researcher
+from . import skill_proposer
 from . import spec_compiler
 from . import spec_writer
 
@@ -139,6 +140,13 @@ def main():
         constants.DEFAULT_RESEARCH_CYCLE_INTERVAL_SECONDS))
     research_query = os.environ.get(
         "RESEARCH_QUERY", researcher.DEFAULT_RESEARCH_QUERY)
+    mode = os.environ.get("MADSCIENTIST_MODE", "skills_ab").strip().lower()
+    skill_cycle_interval = int(os.environ.get(
+        "SKILL_CYCLE_INTERVAL_SECONDS",
+        skill_proposer.DEFAULT_SKILL_CYCLE_INTERVAL_SECONDS))
+    max_active_experiments = int(os.environ.get(
+        "MAX_ACTIVE_EXPERIMENTS",
+        skill_proposer.DEFAULT_MAX_ACTIVE_EXPERIMENTS))
     # Email bridge config. base_url is where the magic-link buttons in
     # the proposal email point; default localhost works only when mail
     # is opened on this host - set DASHBOARD_PUBLIC_URL to a LAN /
@@ -156,9 +164,11 @@ def main():
         email_bridge.DEFAULT_DECISION_TOKEN_TTL_SECONDS))
 
     print(
-        f"madscientist: Phase 1A+1B+1C-MVP+1D+1E workers starting. "
+        f"madscientist: starting (mode={mode}). "
         f"max_proposals_per_day={max_proposals_per_day}, "
         f"budget_usd_per_month={budget_usd_per_month}, "
+        f"skill_cycle_seconds={skill_cycle_interval}, "
+        f"max_active_experiments={max_active_experiments}, "
         f"judge_poll_seconds={judge_poll}, "
         f"outcome_poll_seconds={outcome_poll}, "
         f"orchestrator_poll_seconds={orchestrator_poll}, "
@@ -167,8 +177,7 @@ def main():
         f"max_unapproved_proposals={max_queued_jobs}, "
         f"research_cycle_interval_seconds={research_cycle_interval}, "
         f"dashboard_public_url={dashboard_public_url!r}, "
-        f"email_buttons={'on' if token_secret else 'off'}, "
-        f"research_query={research_query!r}.",
+        f"email_buttons={'on' if token_secret else 'off'}.",
         flush=True)
 
     try:
@@ -188,32 +197,55 @@ def main():
     # _should_exit between cycles for graceful SIGTERM/SIGINT drain.
     # Daemon=True so a sibling-thread crash doesn't pin the process
     # open after the other threads exit.
-    judge_thread = threading.Thread(
-        target=judge.judge_loop,
-        kwargs={
-            "db": db,
-            "anthropic_client": anthropic_client,
-            "poll_interval_seconds": judge_poll,
-            "should_stop_fn": lambda: _should_exit,
-        },
-        name="judge-loop",
-        daemon=True,
-    )
-    researcher_thread = threading.Thread(
-        target=researcher.research_loop,
-        kwargs={
-            "db": db,
-            "anthropic_client": anthropic_client,
-            "poll_interval_seconds": research_cycle_interval,
-            "monthly_budget_usd": budget_usd_per_month,
-            "max_proposals_per_day": max_proposals_per_day,
-            "max_queued_jobs": max_queued_jobs,
-            "research_query": research_query,
-            "should_stop_fn": lambda: _should_exit,
-        },
-        name="research-loop",
-        daemon=True,
-    )
+    worker_threads = []
+    if mode == "arxiv":
+        judge_thread = threading.Thread(
+            target=judge.judge_loop,
+            kwargs={
+                "db": db,
+                "anthropic_client": anthropic_client,
+                "poll_interval_seconds": judge_poll,
+                "should_stop_fn": lambda: _should_exit,
+            },
+            name="judge-loop",
+            daemon=True,
+        )
+        researcher_thread = threading.Thread(
+            target=researcher.research_loop,
+            kwargs={
+                "db": db,
+                "anthropic_client": anthropic_client,
+                "poll_interval_seconds": research_cycle_interval,
+                "monthly_budget_usd": budget_usd_per_month,
+                "max_proposals_per_day": max_proposals_per_day,
+                "max_queued_jobs": max_queued_jobs,
+                "research_query": research_query,
+                "should_stop_fn": lambda: _should_exit,
+            },
+            name="research-loop",
+            daemon=True,
+        )
+        judge_thread.start()
+        researcher_thread.start()
+        worker_threads.extend([("judge", judge_thread), ("research", researcher_thread)])
+    else:
+        skill_thread = threading.Thread(
+            target=skill_proposer.skill_loop,
+            kwargs={
+                "db": db,
+                "anthropic_client": anthropic_client,
+                "poll_interval_seconds": skill_cycle_interval,
+                "monthly_budget_usd": budget_usd_per_month,
+                "max_proposals_per_day": max_proposals_per_day,
+                "max_active_experiments": max_active_experiments,
+                "should_stop_fn": lambda: _should_exit,
+            },
+            name="skill-proposer-loop",
+            daemon=True,
+        )
+        skill_thread.start()
+        worker_threads.append(("skill-proposer", skill_thread))
+
     orchestrator_thread = threading.Thread(
         target=orchestrator.orchestrate_loop,
         kwargs={
@@ -270,30 +302,19 @@ def main():
         name="spec-writer-loop",
         daemon=True,
     )
-    judge_thread.start()
-    researcher_thread.start()
     orchestrator_thread.start()
     outcome_thread.start()
     email_thread.start()
     spec_thread.start()
     writer_thread.start()
 
-    # Block the main thread until either:
-    #   (a) any worker thread exits (which usually means it hit an
-    #       unrecoverable error - graceful exit goes through
-    #       _should_exit + a sub-poll-interval drain),
-    #   (b) we get SIGTERM/SIGINT and _should_exit becomes True.
-    # We tick at 1s so SIGTERM responsiveness is sub-second even
-    # though the worker loops sleep for tens of seconds or hours.
-    worker_threads = [
-        ("judge", judge_thread),
-        ("research", researcher_thread),
+    worker_threads.extend([
         ("orchestrator", orchestrator_thread),
         ("outcome", outcome_thread),
         ("email", email_thread),
         ("spec-compiler", spec_thread),
         ("spec-writer", writer_thread),
-    ]
+    ])
     while not _should_exit:
         died = next(
             ((name, t) for name, t in worker_threads if not t.is_alive()),

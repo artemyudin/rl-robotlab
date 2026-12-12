@@ -14,7 +14,12 @@ ROBOT = "jetracer_mujoco"
 HERE = pathlib.Path(__file__).resolve().parent
 WORKDIR = pathlib.Path(os.environ.get("JETRACER_MUJOCO_RL_DIR", "/jetracer_mujoco_rl"))
 SHARED_LOG = pathlib.Path(os.environ.get("JETRACER_MUJOCO_SHARED_LOG", "/shared_tmp/jetracer_mujoco_trainer.log"))
-DEPLOY_SHAPE = {"Mjlab-Real2SimFences-Flat-JetRacer": (34, 2)}
+DEPLOY_SHAPE = {
+    "Mjlab-Real2SimFences-Flat-JetRacer": (31, 2),
+    "Mjlab-TrackOval-Flat-JetRacer": (31, 2),
+    "Mjlab-TrackChicane-Flat-JetRacer": (31, 2),
+    "Mjlab-WCourse-Flat-JetRacer": (31, 2),
+}
 
 CONFIG = _core.MjlabRobotConfig(
     robot=ROBOT,
@@ -41,6 +46,7 @@ CONFIG = _core.MjlabRobotConfig(
     log_prefix="jetracer_mujoco-worker",
     reward_design_module="jetracer_mujoco.reward_design",
     register_modules=("jetracer.tasks",),
+    record_insights=True,
 )
 
 

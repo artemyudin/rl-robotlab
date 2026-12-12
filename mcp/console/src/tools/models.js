@@ -21,12 +21,15 @@ const DUCK_METRICS = {
   fall_rate: { better: 'lower' },
   mean_episode_length: { better: 'higher' },
   mean_reward_per_step: { better: 'higher' },
+  goals_per_episode: { better: 'higher' },
+  goals_total: { better: 'higher' },
+  goals_last30: { better: 'higher' },
 };
 
 function duckEval(m) {
   const r = m.eval_results;
   if (!r) return { runs: 0 };
-  return round({ runs: 1, ...compact(r, ['episodes', 'falls', 'fall_rate', 'mean_return', 'mean_episode_length', 'mean_reward_per_step', 'num_envs', 'steps']) });
+  return round({ runs: 1, ...compact(r, ['episodes', 'falls', 'fall_rate', 'mean_return', 'mean_episode_length', 'mean_reward_per_step', 'goals_per_episode', 'goals_total', 'goals_last30', 'num_envs', 'steps']) });
 }
 
 function evalSummary(runs) {
@@ -170,6 +173,10 @@ export function register(server) {
       robot_type: z.string().optional(),
       eval_num_envs: z.number().int().min(1).optional().describe('microduck: robots in parallel (default 512).'),
       eval_steps: z.number().int().min(1).optional().describe('microduck: control steps at 50 Hz (default 1000 = 20 s).'),
+      start_mode: z.enum(['spawn', 'uniform', 'lap_fractions', 'goals']).optional()
+        .describe('jetracer_mujoco: where on the track episodes reset (spawn, uniform, lap_fractions, goals).'),
+      start_positions: z.array(z.number()).optional()
+        .describe('jetracer_mujoco: lap fractions in [0, 1) or 1-based goal numbers (e.g. [1, 10, 25]).'),
       dry_run: z.boolean().optional(),
     },
   }, async (args) => {
@@ -182,6 +189,7 @@ export function register(server) {
       if (!isMjlab(m)) { carRefs.push(ref); continue; }
       const { payload, notes } = await buildDuckJob({
         robot: robotOf(m), job_type: 'EVAL', model: String(m._id), eval_num_envs: args.eval_num_envs, eval_steps: args.eval_steps,
+        start_mode: args.start_mode, start_positions: args.start_positions,
       }, lists);
       const carOnly = ['num_trials', 'num_eval_episodes', 'gym', 'course_type', 'model_type', 'reward_design',
         'experiment_design', 'corner_radius_val', 'curvature_difficulty_val', 'eval_all_stages'].filter((k) => args[k] !== undefined);

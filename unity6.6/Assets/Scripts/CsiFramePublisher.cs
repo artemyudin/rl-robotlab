@@ -194,13 +194,18 @@ public class CsiFramePublisher : MonoBehaviour
 
         LastStatus = "csi cmd " + cmdId + " " + PubWidth + "x" + PubHeight +
                      " #" + PublishCount;
-        Debug.Log("[CsiFramePublisher] ok topic=" + Topic +
-                  " cmd_id=" + cmdId +
-                  " " + PubWidth + "x" + PubHeight +
-                  " encoding=rgb8 bytes=" + rgb.Length +
-                  " seq=" + img.header.seq +
-                  (dump && LastDumpPath != null ? " dump=" + LastDumpPath : "") +
-                  " (ros-server ignores this topic until Phase 2)");
+        // Rate-limit: every CSI frame used to Debug.Log; under training that
+        // is tens of string allocs/sec and grows Player.log without bound.
+        if (PublishCount <= 3 || (PublishCount % 200) == 0 || dump)
+        {
+            Debug.Log("[CsiFramePublisher] ok topic=" + Topic +
+                      " cmd_id=" + cmdId +
+                      " " + PubWidth + "x" + PubHeight +
+                      " encoding=rgb8 bytes=" + rgb.Length +
+                      " seq=" + img.header.seq +
+                      (dump && LastDumpPath != null ? " dump=" + LastDumpPath : "") +
+                      " #" + PublishCount);
+        }
     }
 
     static Camera FindCsiCamera()

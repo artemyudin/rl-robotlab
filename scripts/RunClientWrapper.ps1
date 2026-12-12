@@ -129,6 +129,18 @@
     multiple actors never collide on Unity's "Force Single Instance"
     mutex (which locks on the .exe path). Empty means "no known source"
     - the first non-empty desired gym then triggers one switch.
+
+.PARAMETER MaxPrivateMemoryGB
+    Recycle the Unity client when its PrivateMemorySize exceeds this
+    many gigabytes. The MuJoCo gym has been observed to balloon private
+    / commit charge to 50-100+ GB while Working Set stays ~2 GB, which
+    exhausts the host pagefile and kills Docker/WSL (Event 2004).
+    Default 12. Set to 0 to disable the private-memory recycle.
+
+.PARAMETER MaxAgeHours
+    Recycle the Unity client when it has been running longer than this
+    many hours, even if it is still under MaxPrivateMemoryGB. Bounds
+    slow leaks. Default 6. Set to 0 to disable age recycle.
 #>
 [CmdletBinding()]
 param(
@@ -154,7 +166,9 @@ param(
     # only on IPv4 127.0.0.1, so an http://localhost request hangs until
     # timeout. 127.0.0.1 connects immediately.
     [string]$DashboardUrl = 'http://127.0.0.1',
-    [string]$GymSource = ''
+    [string]$GymSource = '',
+    [double]$MaxPrivateMemoryGB = 12,
+    [double]$MaxAgeHours = 6
 )
 
 $ErrorActionPreference = 'Stop'
@@ -539,7 +553,7 @@ function Start-Client {
 # the finally below; together they cover normal exit, Stop-Stack
 # kills (file gets removed by the consistency check on stale entries),
 # and Ctrl-C.
-Register-Supervisor -ProcessId $PID -Index $Index -Exe $script:ActivePath
+Register-Supervisor -ProcessId $PID -Index $Index -Exe $script:ActivePath -Role unity
 
 try {
     $proc = Start-Client
@@ -548,6 +562,10 @@ try {
         $Index, $proc.Id, $RosIp, $RosPort, $UnityPort, $mode, $WindowWidth, $WindowHeight, $WindowQuality)
     Write-Host "[$Index] log: $LogFile"
     Write-Host "[$Index] gym polling: every ${GymPollSeconds}s via ${DashboardUrl}/get_desired_gym?index=${Index}"
+    if ($MaxPrivateMemoryGB -gt 0 -or $MaxAgeHours -gt 0) {
+        Write-Host ("[{0}] recycle limits: private>{1} GB, age>{2} h (0 = disabled)" -f `
+            $Index, $MaxPrivateMemoryGB, $MaxAgeHours)
+    }
 
     $missStreak     = 0
     $gymLastChecked = [DateTime]::UtcNow.AddSeconds(-$GymPollSeconds) # check on first poll
@@ -623,7 +641,7 @@ try {
         }
         # ----------------------------------------------------------------
 
-        # Re-fetch so .Responding reads live state.
+        # Re-fetch so .Responding / PrivateMemorySize64 read live state.
         $current = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
 
         if (-not $current) {
@@ -634,10 +652,34 @@ try {
             continue
         }
 
+        # ---- Commit-charge / leak recycle --------------------------------
+        # Private bytes (not Working Set) drive Windows commit charge. The
+        # MuJoCo gym has ballooned to 50-100+ GB private while WS stayed ~2 GB;
+        # recycling here stops Event 2004 from taking down Docker/WSL.
+        $privateGB = [math]::Round($current.PrivateMemorySize64 / 1GB, 2)
+        $ageHours  = ((Get-Date) - $current.StartTime).TotalHours
+        $memOver   = ($MaxPrivateMemoryGB -gt 0) -and ($privateGB -ge $MaxPrivateMemoryGB)
+        $ageOver   = ($MaxAgeHours -gt 0) -and ($ageHours -ge $MaxAgeHours)
+        if ($memOver -or $ageOver) {
+            $why = if ($memOver) {
+                "private ${privateGB} GB >= MaxPrivateMemoryGB ${MaxPrivateMemoryGB}"
+            } else {
+                ("age {0:N1} h >= MaxAgeHours {1}" -f $ageHours, $MaxAgeHours)
+            }
+            Write-Host "[$Index] MEMORY RECYCLE (PID=$($current.Id)): $why - killing and restarting"
+            try { $current.Kill() } catch { Write-Host "[$Index] kill failed: $_" }
+            try { $current.WaitForExit(10000) | Out-Null } catch { }
+            $proc = Start-Client
+            Write-Host "[$Index] respawned PID=$($proc.Id) after memory/age recycle"
+            $missStreak = 0
+            continue
+        }
+        # ----------------------------------------------------------------
+
         if (-not $current.Responding) {
             $missStreak++
             if ($missStreak -ge $UnresponsiveStrikes) {
-                Write-Host "[$Index] Status = Not Responding x$missStreak (PID=$($current.Id)): Kill & Restart..."
+                Write-Host "[$Index] Status = Not Responding x$missStreak (PID=$($current.Id)): killing and restarting"
                 try { $current.Kill() } catch { Write-Host "[$Index] kill failed: $_" }
                 $proc = Start-Client
                 Write-Host "[$Index] respawned PID=$($proc.Id)"
@@ -649,7 +691,8 @@ try {
             if ($missStreak -gt 0) {
                 Write-Host "[$Index] working fine again (PID=$($current.Id)) after $missStreak unresponsive poll(s)"
             } else {
-                Write-Host "[$Index] working fine (PID=$($current.Id))"
+                Write-Host ("[{0}] working fine (PID={1}, private={2} GB, age={3:N1} h)" -f `
+                    $Index, $current.Id, $privateGB, $ageHours)
             }
             $missStreak = 0
         }

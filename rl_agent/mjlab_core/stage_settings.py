@@ -19,6 +19,8 @@ JUMP_KEYS = {
     "jump_recovery_pass_rate": ("success_rate", float),
     "jump_recovery_passes": ("consecutive_passes", int),
 }
+START_MODES = ("spawn", "uniform", "lap_fractions", "goals")
+START_KEYS = ("start_mode", "start_positions")
 
 
 def env_for(job):
@@ -51,7 +53,36 @@ def apply(env_cfg, settings, train_cfg=None):
     ``train_cfg`` to bring it back for clips.
     """
     settings = settings or {}
-    return _apply_push(env_cfg, settings, train_cfg) + _apply_jump(env_cfg, settings)
+    return (_apply_push(env_cfg, settings, train_cfg)
+            + _apply_jump(env_cfg, settings)
+            + _apply_start(env_cfg, settings))
+
+
+def _apply_start(env_cfg, settings):
+    wanted = [key for key in START_KEYS if key in settings]
+    if not wanted:
+        return []
+    events = env_cfg.events if getattr(env_cfg, "events", None) is not None else {}
+    reset_base = events.get("reset_base")
+    params = getattr(reset_base, "params", None) if reset_base is not None else None
+    if params is None or "start_mode" not in params:
+        raise ValueError(f"this task has no reset_base event supporting {wanted}")
+    if "start_mode" in settings:
+        mode = settings["start_mode"]
+        if mode not in START_MODES:
+            raise ValueError(f"start_mode must be one of {START_MODES}, got {mode!r}")
+        params["start_mode"] = mode
+    if "start_positions" in settings:
+        raw = settings["start_positions"]
+        if raw is None:
+            params["start_positions"] = None
+        else:
+            if not isinstance(raw, (list, tuple)) or not raw or not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) for v in raw
+            ):
+                raise ValueError(f"start_positions must be a non-empty list of numbers, got {raw!r}")
+            params["start_positions"] = [float(v) for v in raw]
+    return wanted
 
 
 def _apply_jump(env_cfg, settings):

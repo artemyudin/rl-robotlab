@@ -17,7 +17,9 @@ DEFAULTS = {
     "eval_steps": 1000,
     "video": True,
     "video_checkpoints": 10,
-    "seconds_per_checkpoint": 5,
+    # Training clips run through resets (render_progress stop_on_done=False);
+    # 60 s took ~8 min to render per checkpoint.
+    "seconds_per_checkpoint": 20,
 }
 STEPS_PER_ITERATION = 24
 CAMERA = {"distance": 1.7, "elevation": -45}
@@ -29,9 +31,15 @@ CONFIG = _core.LaunchConfig(
     defaults=DEFAULTS,
     steps_per_iteration=STEPS_PER_ITERATION,
     clip_dir=CLIP_DIR,
-    train_argv=("python", str(_RL_AGENT / "mjlab_core" / "train_entry.py")),
+    train_argv=("python", str(Path(__file__).resolve().parent / "train_entry.py")),
     export_argv=("python", str(_RL_AGENT / "mjlab_core" / "export.py")),
     export_ckpt_flag="--checkpoint",
     export_onnx_flag="--onnx-file",
     cfg_hook=Path(__file__).resolve().parent / "cfg_hook.py",
+    eval_video=True,
+    eval_clip_interval=500,
+    eval_clip_seconds=5.0,
+    eval_stop_on_done=True,
+    eval_camera=CAMERA,
+    eval_clip_size=CLIP_SIZE,
 )

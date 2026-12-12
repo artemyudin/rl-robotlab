@@ -36,7 +36,14 @@ def export(task_id, checkpoint, onnx_file, register_modules=(), device="cpu"):
     agent_cfg = load_rl_cfg(task_id)
     env = RslRlVecEnvWrapper(ManagerBasedRlEnv(cfg=env_cfg, device=device), clip_actions=agent_cfg.clip_actions)
     try:
-        runner = (load_runner_cls(task_id) or OnPolicyRunner)(env, asdict(agent_cfg), device=device)
+        try:
+            from jetracer_mujoco.sac_awac import SacInferenceRunner, is_sac_checkpoint
+        except ImportError:
+            is_sac_checkpoint = None
+        if is_sac_checkpoint is not None and is_sac_checkpoint(checkpoint):
+            runner = SacInferenceRunner(env, device=device)
+        else:
+            runner = (load_runner_cls(task_id) or OnPolicyRunner)(env, asdict(agent_cfg), device=device)
         runner.load(str(checkpoint), map_location=device)
         onnx_file = Path(onnx_file)
         onnx_file.parent.mkdir(parents=True, exist_ok=True)

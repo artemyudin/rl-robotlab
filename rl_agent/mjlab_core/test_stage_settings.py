@@ -76,3 +76,13 @@ def test_env_round_trip(monkeypatch):
     monkeypatch.setenv(stage_settings.ENV, env[stage_settings.ENV])
     assert stage_settings.from_env() == {"push_force_max": 30}
     assert stage_settings.env_for({"stage_settings": {}}) == {}
+
+
+def test_start_settings_rewrite_reset_base():
+    env_cfg = cfg({"reset_base": SimpleNamespace(params={"start_mode": "spawn", "start_positions": None})})
+    changed = stage_settings.apply(env_cfg, {"start_mode": "goals", "start_positions": [1, 10, 25]})
+    assert changed == ["start_mode", "start_positions"]
+    assert env_cfg.events["reset_base"].params["start_mode"] == "goals"
+    assert env_cfg.events["reset_base"].params["start_positions"] == [1.0, 10.0, 25.0]
+    with pytest.raises(ValueError, match="start_mode must be one of"):
+        stage_settings.apply(env_cfg, {"start_mode": "bogus"})

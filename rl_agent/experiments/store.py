@@ -66,7 +66,7 @@ class MongoStore:
         return job_queue.outdated_workers(self.db)
 
     def get_gym(self, gym_id):
-        return self.db.gyms.find_one({"_id": str(gym_id)})
+        return self.db.gyms.find_one(_id_filter(gym_id))
 
     def set_gym_fields(self, gym_id, fields):
         """Set ``fields`` on the gym; None or empty values are removed."""
@@ -74,7 +74,20 @@ class MongoStore:
         unsets = {k: "" for k in fields if k not in sets}
         update = {**({"$set": sets} if sets else {}), **({"$unset": unsets} if unsets else {})}
         if update:
-            self.db.gyms.update_one({"_id": str(gym_id)}, update)
+            self.db.gyms.update_one(_id_filter(gym_id), update)
+
+    def get_demo(self, demo_id):
+        return self.db.demos.find_one(_id_filter(demo_id))
+
+    def find_demo_for_gym(self, gym_name, course):
+        query = {"archived": {"$ne": True}, "num_steps": {"$gt": 0}}
+        if course:
+            query["course"] = course
+        if gym_name:
+            doc = self.db.demos.find_one({**query, "gym_name": gym_name}, sort=[("collected_at", -1), ("_id", -1)])
+            if doc:
+                return doc
+        return None
 
     def get_design(self, collection, design_id):
         return self.db[collection].find_one(_id_filter(design_id), {"version": 1, "robot": 1, "name": 1})

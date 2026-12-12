@@ -48,6 +48,10 @@ services:
         source: ./robots
         target: /robots
         read_only: true
+      - type: bind
+        source: ${TFRECORDS_DIR:-../tfrecords}
+        target: /tfrecords
+        read_only: true
       - type: volume
         source: tmpdata
         target: /shared_tmp

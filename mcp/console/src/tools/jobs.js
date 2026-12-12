@@ -151,6 +151,10 @@ const jobInput = {
     + 'so camera courses and clips work. The clients are relaunched when the job starts, and again windowed by the next job without it. Default false.'),
   eval_num_envs: z.number().int().optional().describe('microduck EVAL: robots in parallel (default 512).'),
   eval_steps: z.number().int().optional().describe('microduck EVAL: control steps at 50 Hz (default 1000 = 20 s).'),
+  start_mode: z.enum(['spawn', 'uniform', 'lap_fractions', 'goals']).optional()
+    .describe('jetracer_mujoco TRAIN/EVAL: where on the track episodes reset (spawn, uniform, lap_fractions, goals).'),
+  start_positions: z.array(z.number()).optional()
+    .describe('jetracer_mujoco TRAIN/EVAL: lap fractions in [0, 1) or 1-based goal numbers (e.g. [1, 10, 25]).'),
 };
 
 // Per-call byte window of /api/v1 log reads.

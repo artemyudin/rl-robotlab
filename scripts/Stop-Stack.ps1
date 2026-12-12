@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Bring the entire robotaxi stack down: Unity clients, their
     supervisor PowerShell windows, and all docker compose containers
@@ -37,6 +37,10 @@
     if you want to scroll back through a crashed supervisor's last
     log lines before closing manually).
 
+.PARAMETER KeepAgent
+    Leave the SMART-E host bridge (agent/ on port 8790) running. Default
+    is to stop it with the rest of the stack.
+
 .EXAMPLE
     .\scripts\Stop-Stack.ps1
 
@@ -49,6 +53,7 @@
 [CmdletBinding()]
 param(
     [switch]$KeepDocker,
+    [switch]$KeepAgent,
     [bool]$CloseWtWindow = $true
 )
 
@@ -71,13 +76,17 @@ $wtPidsToClose  = @()
 
 # 0a. Primary discovery: read the on-disk registry. Each entry has
 # already been validated for liveness + process-image kind by
-# Get-RegisteredSupervisors (it filters out stale PIDs and PIDs the
-# OS has recycled to non-powershell processes).
-$registered = @(Get-RegisteredSupervisors)
+# Get-RegisteredSupervisors. Unity gym supervisors always stop here;
+# SMART-E (role=agent) only stops when -KeepAgent is not set.
+$registered = @(Get-RegisteredSupervisors -Role unity)
+if (-not $KeepAgent) {
+    $registered += @(Get-RegisteredSupervisors -Role agent)
+}
 foreach ($r in $registered) {
     $supervisorPids += [int]$r.ProcessId
-    $idxLabel = if ($r.Index -ge 0) { " (actor-$($r.Index))" } else { '' }
-    Write-Host "  found registered supervisor PID=$($r.ProcessId)$idxLabel"
+    $roleLabel = if ($r.Role) { $r.Role } else { 'unity' }
+    $idxLabel = if ($r.Index -ge 0) { " actor-$($r.Index)" } else { '' }
+    Write-Host "  found registered $roleLabel supervisor PID=$($r.ProcessId)$idxLabel"
 }
 
 # 0b. wt host PID from the same registry.
@@ -98,14 +107,20 @@ if ($CloseWtWindow) {
 # orphaned in the background.
 $wmiFallback = Invoke-WithTimeout -TimeoutSec 6 -Description 'WMI supervisor scan' -ScriptBlock {
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -like '*RunClientWrapper.ps1*' } |
-        Select-Object ProcessId, ParentProcessId
+        Where-Object {
+            $_.CommandLine -like '*RunClientWrapper.ps1*' -or
+            $_.CommandLine -like '*RunAgentWrapper.ps1*'
+        } |
+        Select-Object ProcessId, CommandLine
 }
 if ($wmiFallback) {
     foreach ($w in $wmiFallback) {
+        $isAgent = [string]$w.CommandLine -like '*RunAgentWrapper.ps1*'
+        if ($isAgent -and $KeepAgent) { continue }
         if ($supervisorPids -notcontains [int]$w.ProcessId) {
             $supervisorPids += [int]$w.ProcessId
-            Write-Host "  found legacy (non-registered) supervisor PID=$($w.ProcessId) via WMI fallback"
+            $kind = if ($isAgent) { 'agent' } else { 'unity' }
+            Write-Host "  found legacy (non-registered) $kind supervisor PID=$($w.ProcessId) via WMI fallback"
         }
     }
 }
@@ -184,13 +199,24 @@ if ($CloseWtWindow -and $wtPidsToClose.Count -gt 0) {
     }
 }
 
-# 5. Reset the stack-state dir now that everything tracked there is
-# gone. The supervisors' own Unregister-Supervisor finally blocks
-# don't run when we Stop-Process -Force them, so we have to clean
-# up the leftovers ourselves. Without this, the next Start-Clients
-# would race the consistency check on resurrected-but-stale PIDs
-# (harmless but noisy).
-Clear-StackState
+# 5. Reset stack-state. With -KeepAgent, leave agent supervisor files so
+# a later Stop-Agent / full Stop-Stack can still find them; Unity/wt/lock
+# entries are always cleared here.
+if ($KeepAgent) {
+    Clear-StackState -KeepRoles @('agent')
+} else {
+    Clear-StackState
+}
+
+# 6. SMART-E node orphans (supervisor already stopped above unless KeepAgent).
+if (-not $KeepAgent) {
+    $stopAgent = Join-Path $PSScriptRoot 'Stop-Agent.ps1'
+    if (Test-Path -LiteralPath $stopAgent) {
+        try { & $stopAgent } catch { Write-Warning "SMART-E bridge stop failed: $_" }
+    }
+} else {
+    Write-Host "Leaving SMART-E bridge running (-KeepAgent)."
+}
 
 Write-Host ""
 Write-Host "Stack down."

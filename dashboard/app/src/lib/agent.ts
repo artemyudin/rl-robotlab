@@ -9,6 +9,8 @@ const SESSION_KEY = 'agentSession';
 const HIDDEN_USER = /^<(page_context|job_updates|attached_file|conversation_summary)[\s>]/;
 const SUMMARY_PREFIX = '<conversation_summary>';
 const COMPACT_ACK = 'Understood. I have the summary of our earlier conversation and will continue from it.';
+/** Keep in sync with FORK_ACK in agent/src/agent.js. Hidden; the panel shows a banner instead. */
+const FORK_ACK = 'Understood. Messages after this point were archived; I will continue from here.';
 
 export interface AgentStatus {
   ok: boolean;
@@ -67,6 +69,16 @@ export interface AgentSessionSummary {
   title: string;
   created: string;
   updated: string;
+  /** Set on a chat that holds the side cut off another chat. */
+  archived?: boolean;
+}
+
+/** One archived side of a chat, linked from the chat that kept the fork point. */
+export interface ChatFork {
+  id: string;
+  title: string;
+  /** Which side this archive holds. The fork-point message stayed in the other chat. */
+  holds: 'above' | 'below';
 }
 
 export type Approval = 'auto' | 'pending' | 'approved' | 'declined';
@@ -118,10 +130,25 @@ interface StoredSession extends Partial<ChatPrefs> {
   running?: boolean;
   jobs?: Record<string, { name: string | null; status: RunStatus | null }>;
   messages: { role: 'user' | 'assistant'; content: Block[] }[];
+  archived?: boolean;
+  forkedFrom?: string;
+  sourceTitle?: string;
+  holds?: 'above' | 'below';
+  forks?: ChatFork[];
+}
+
+let labToken = '';
+/** Signed role token from /api/v1/session. The bridge trusts this, not a role the page invents. */
+export function setLabToken(token: string) {
+  labToken = token;
+}
+
+function labHeaders(extra?: HeadersInit): HeadersInit {
+  return { 'content-type': 'application/json', ...(labToken ? { 'x-lab-token': labToken } : {}), ...extra };
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(AGENT_URL + path, { ...init, headers: { 'content-type': 'application/json', ...init?.headers } });
+  const res = await fetch(AGENT_URL + path, { ...init, headers: labHeaders(init?.headers) });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `${res.status} ${res.statusText}`);
   return body as T;
@@ -199,7 +226,7 @@ export function toItems(session: StoredSession): ChatItem[] {
           else if (!HIDDEN_USER.test(text)) {
             items.push({ kind: 'user', text, turn: turn++, ...(files.length ? { files: files.splice(0) } : {}), ...(images.length ? { images: images.splice(0) } : {}) });
           }
-        } else if (text.trim() && text !== COMPACT_ACK) {
+        } else if (text.trim() && text !== COMPACT_ACK && text !== FORK_ACK) {
           const last = items[items.length - 1];
           if (last?.kind === 'text') last.text += text;
           else items.push({ kind: 'text', text });
@@ -308,6 +335,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
   const [loadedPrefs, setLoadedPrefs] = useState<Partial<ChatPrefs> | null>(null);
   const [busy, setBusy] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [forkMeta, setForkMeta] = useState<{ archived: boolean; forkedFrom?: string; sourceTitle?: string; holds?: 'above' | 'below'; forks: ChatFork[] }>({ archived: false, forks: [] });
   const abort = useRef<AbortController | null>(null);
   // The jobs this chat follows, with the status last shown for each, so a live change can be announced once.
   const watched = useRef(new Map<string, WatchedJob>());
@@ -330,6 +358,13 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     setUsage(s.usage || {});
     setContext(s.context ?? null);
     setTodos(s.todos ?? []);
+    setForkMeta({
+      archived: Boolean(s.archived),
+      forkedFrom: s.forkedFrom,
+      sourceTitle: s.sourceTitle,
+      holds: s.holds,
+      forks: s.forks ?? [],
+    });
     const { model, mode, web, autoRun } = s;
     const params = s.params ?? (s.effort ? { effort: s.effort } : undefined);
     setLoadedPrefs(Object.fromEntries(Object.entries({ model, mode, params, web, autoRun }).filter(([, v]) => v !== undefined)));
@@ -342,6 +377,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     setUsage({});
     setContext(null);
     setTodos([]);
+    setForkMeta({ archived: false, forks: [] });
     setLoadError(null);
     watched.current = new Map();
     if (id) localStorage.setItem(SESSION_KEY, id);
@@ -385,7 +421,7 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
       }
       const post = () => fetch(`${AGENT_URL}/sessions/${id}/messages`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: labHeaders(),
         body: JSON.stringify({
           text,
           context: pageContext,
@@ -485,6 +521,19 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     }
   }, [sessionId, busy, show]);
 
+  /** Keep one side of this chat at a user message. The other side is saved as an archived chat. */
+  const fork = useCallback(async (turn: number, keep: 'above' | 'below') => {
+    if (!sessionId) throw new Error('no chat');
+    if (busy) throw new Error('wait for the current answer to finish');
+    const res = await call<{ session: StoredSession; archive: { id: string; title: string } }>(
+      `/sessions/${sessionId}/fork`,
+      { method: 'POST', body: JSON.stringify({ turn, keep }) },
+    );
+    show(res.session);
+    qc.invalidateQueries({ queryKey: ['agent', 'sessions'] });
+    return res.archive;
+  }, [sessionId, busy, show, qc]);
+
   const remove = useCallback(async (id: string) => {
     await call(`/sessions/${id}`, { method: 'DELETE' });
     qc.invalidateQueries({ queryKey: ['agent', 'sessions'] });
@@ -496,5 +545,8 @@ export function useAgentChat(onUnsent?: (messages: { text: string; images: Image
     qc.invalidateQueries({ queryKey: ['agent', 'sessions'] });
   }, [qc]);
 
-  return { sessionId, items, usage, context, todos, loadedPrefs, busy, loadError, open, send, steer, stop, decide, compact, remove, rename, editTodos };
+  return {
+    sessionId, items, usage, context, todos, loadedPrefs, busy, loadError, open, send, steer, stop, decide, compact, fork, remove, rename, editTodos,
+    archived: forkMeta.archived, forkedFrom: forkMeta.forkedFrom, sourceTitle: forkMeta.sourceTitle, holds: forkMeta.holds, forks: forkMeta.forks,
+  };
 }

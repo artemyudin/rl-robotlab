@@ -1,0 +1,468 @@
+{
+  "source_scene": "unity6.6/Assets/Scenes/w-course-jetracer.unity",
+  "scale_sim_units_per_m": 17.6,
+  "tiles": [
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        -0.3
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Curve_A_Flipped",
+      "parent": "Left",
+      "pos": [
+        7.63,
+        0.0,
+        80.4
+      ],
+      "rot": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 180.0
+    },
+    {
+      "kind": "Track_Curve_A_Flipped",
+      "parent": "Left",
+      "pos": [
+        -30.9,
+        0.0,
+        60.26
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Curve_A",
+      "parent": "Left",
+      "pos": [
+        -70.8,
+        0.0,
+        80.2
+      ],
+      "rot": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 180.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Left",
+      "pos": [
+        -32.9,
+        0.0,
+        100.32
+      ],
+      "rot": [
+        0.0,
+        0.707107,
+        0.0,
+        0.707107
+      ],
+      "scale": [
+        0.01,
+        1.0,
+        0.01
+      ],
+      "yaw_deg": 90.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        -80.1
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        0.01,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        19.6
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Curve_A",
+      "parent": "Right",
+      "pos": [
+        -70.4,
+        0.0,
+        -60.1
+      ],
+      "rot": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 180.0
+    },
+    {
+      "kind": "Track_Curve_A",
+      "parent": "Right",
+      "pos": [
+        47.63,
+        0.0,
+        -78.09
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Left",
+      "pos": [
+        -13.2,
+        0.0,
+        100.3
+      ],
+      "rot": [
+        0.0,
+        0.707107,
+        0.0,
+        0.707107
+      ],
+      "scale": [
+        0.01,
+        1.0,
+        0.01
+      ],
+      "yaw_deg": 90.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        -60.2
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        39.3
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Left",
+      "pos": [
+        -50.8,
+        0.0,
+        58.35
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        -20.4
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Right",
+      "pos": [
+        -13.5,
+        0.0,
+        -118.0
+      ],
+      "rot": [
+        0.0,
+        0.707107,
+        0.0,
+        0.707107
+      ],
+      "scale": [
+        0.01,
+        1.0,
+        0.01
+      ],
+      "yaw_deg": 90.0
+    },
+    {
+      "kind": "Track_Curve_A",
+      "parent": "Right",
+      "pos": [
+        8.9,
+        0.0,
+        -0.2
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Curve_A_Flipped",
+      "parent": "Left",
+      "pos": [
+        -31.0,
+        0.0,
+        0.0
+      ],
+      "rot": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 180.0
+    },
+    {
+      "kind": "Track_Curve_A_Flipped",
+      "parent": "Right",
+      "pos": [
+        -30.4,
+        0.0,
+        -77.9
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Right",
+      "pos": [
+        -50.4,
+        0.0,
+        -82.1
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Right",
+      "pos": [
+        -32.45,
+        0.0,
+        -118.0
+      ],
+      "rot": [
+        0.0,
+        0.707107,
+        0.0,
+        0.707107
+      ],
+      "scale": [
+        0.01,
+        1.0,
+        0.01
+      ],
+      "yaw_deg": 90.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        58.98
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    },
+    {
+      "kind": "Track_Straight",
+      "parent": "Straight track bottom",
+      "pos": [
+        47.54,
+        0.0,
+        -40.4
+      ],
+      "rot": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "yaw_deg": 0.0
+    }
+  ]
+}

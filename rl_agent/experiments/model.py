@@ -9,7 +9,8 @@ Experiment documents (``experiments``)::
                                     experiment_design_id?, stage_settings?, init_checkpoint?}
     plan                            {primary_metric, direction, min_effect, auto_threshold,
                                      guardrails: [{metric, direction, max_regression}],
-                                     alpha, eval: {fallen_probability?}}
+                                     alpha, course_type?, demo_id?,
+                                     eval: {fallen_probability?, num_trials?}}
     status                          see STATUSES
     resolved                        per arm: the change with design versions frozen at start
     jobs                            [{arm, seed, role: train | eval, job_id, reused_from?}]
@@ -26,10 +27,10 @@ STATUSES = ("draft", "queued", "running", "analyzing", "rejected", "proposed", "
             "cancel_requested", "apply_requested", "revert_requested")
 ACTIVE = ("queued", "running", "analyzing", "cancel_requested", "apply_requested", "revert_requested")
 FINAL = ("rejected", "proposed", "applied", "reverted", "failed", "cancelled")
-KINDS = ("design",)
+KINDS = ("design", "skill")
 AUTO_APPLY_KINDS = ("design", "skill")
-EVALUATORS = ("train_eval",)
-CHANGE_KEYS = ("reward_design_id", "experiment_design_id", "stage_settings", "init_checkpoint")
+EVALUATORS = ("train_eval", "skill_bench")
+CHANGE_KEYS = ("reward_design_id", "experiment_design_id", "stage_settings", "init_checkpoint", "skill_text")
 # Where applying an arm writes each key on its gym (the launch form and
 # create_job read them).
 GYM_DEFAULT_FIELDS = {
@@ -40,7 +41,7 @@ GYM_DEFAULT_FIELDS = {
 }
 
 # Metrics where lower is better; everything else defaults to higher.
-LOWER_IS_BETTER = {"fall_rate"}
+LOWER_IS_BETTER = {"fall_rate", "mean_tokens", "mean_latency_ms"}
 
 DEFAULT_SEEDS = 3
 DEFAULT_ALPHA = 0.05

@@ -17,7 +17,13 @@ function readDotEnv(file) {
   return out;
 }
 
-const env = { ...readDotEnv(path.join(REPO_DIR, '.env')), ...process.env };
+const fileEnv = readDotEnv(path.join(REPO_DIR, '.env'));
+const env = { ...fileEnv, ...process.env };
+// Role checks read process.env on each request. Copy only AUTH_* from .env
+// so a shell the bridge runs does not inherit the rest of that file.
+for (const key of Object.keys(fileEnv)) {
+  if (key.startsWith('AUTH_') && process.env[key] === undefined) process.env[key] = fileEnv[key];
+}
 
 export const config = {
   host: '127.0.0.1',

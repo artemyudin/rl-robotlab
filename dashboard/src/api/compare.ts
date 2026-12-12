@@ -14,7 +14,7 @@ export const TRIAL_METRICS = [
 ];
 
 /** Aggregates an mjlab EVAL writes to models.eval_results; it keeps no per-trial samples. */
-export const AGGREGATE_METRICS = ['mean_return', 'mean_episode_length', 'fall_rate', 'mean_reward_per_step', 'episodes'];
+export const AGGREGATE_METRICS = ['mean_return', 'mean_episode_length', 'fall_rate', 'mean_reward_per_step', 'goals_per_episode', 'goals_total', 'goals_last30', 'episodes'];
 
 export interface EvalSample {
   stage: number | null;

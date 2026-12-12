@@ -277,8 +277,12 @@ function planChange(name, args = {}) {
   return { abs, rel, kind: 'edit', before, after };
 }
 
-/** The approval card's view of an edit: path, kind and diff; or why it can't apply. */
+/** Edit tools that show a diff on the approval card. Other alwaysAsk tools (e.g. run_command) skip this. */
+export const EDIT_TOOLS = new Set(['edit_file', 'write_file', 'delete_file']);
+
+/** The approval card's view of an edit: path, kind and diff; or why it can't apply. Null when `name` isn't an edit. */
 export function previewChange(name, args) {
+  if (!EDIT_TOOLS.has(name)) return null;
   try {
     const { rel, kind, before, after } = planChange(name, args);
     return { path: rel, kind, ...unifiedDiff(rel, before, after) };

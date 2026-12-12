@@ -20,23 +20,23 @@ async function resolveId(id) {
 export function register(server) {
   defineTool(server, 'create_experiment', {
     title: 'Create experiment',
-    description: 'Compare a control with 1-5 arms by training each on the same task and budget with several seeds, '
+    description: 'Compare a control with 1-5 arms by training each on the same task/gym and budget with several seeds, '
       + 'evaluating every run, and deciding on a metric fixed now. The jobs run at idle priority: only when nothing '
       + 'else is queued. Each arm differs by reward design, experiment design, stage settings or warm start. '
       + 'Verdict: rejected (no real improvement), proposed (you accept or reject), or applied automatically when '
       + 'the confidence interval\'s lower end clears auto_threshold. Applying makes the winning arm the gym\'s '
-      + 'default. MicroDuck and OpenBeni only. Use dry_run to validate first.',
+      + 'default. Works for mjlab robots and roboracer. Use dry_run to validate first.',
     input: {
-      robot: robotArg.describe('microduck or openbeni.'),
+      robot: robotArg.describe('Robot id (e.g. openbeni, microduck, go1, g1, roboracer).'),
       title: z.string(),
       hypothesis: z.string().describe('One sentence, written before running: what you expect and why.'),
       gym_id: z.string().describe('Gym every arm trains on (list_gyms), e.g. openbeni:Beni-Jump-Flat.'),
-      budget: z.number().int().positive().describe('Training budget per run in the robot\'s unit (mjlab: PPO iterations).'),
+      budget: z.number().int().positive().describe('Training budget per run in the robot\'s unit (mjlab: PPO iterations; roboracer: SAC iterations).'),
       seeds: z.number().int().min(2).max(10).optional().describe('Runs per arm (default 3). More seeds narrow the interval.'),
       control: armSchema.describe('The current version, usually the gym\'s defaults.'),
       arms: z.array(armSchema).min(1).max(5),
       plan: z.object({
-        primary_metric: z.string().describe('A gate metric of the robot (get_curriculum_capabilities), e.g. jump_landing_rate, fall_rate.'),
+        primary_metric: z.string().describe('A gate metric of the robot (get_curriculum_capabilities), e.g. jump_landing_rate, fall_rate, score.'),
         direction: z.enum(['higher', 'lower']).optional().describe('Which way is better. Default: lower for fall_rate, else higher.'),
         min_effect: z.number().min(0).optional().describe('Smallest improvement that counts, in metric units (default 0).'),
         auto_threshold: z.number().nullable().optional()
@@ -46,7 +46,12 @@ export function register(server) {
           direction: z.enum(['higher', 'lower']).optional(),
         })).optional(),
         alpha: z.number().optional().describe('Significance level, Holm-corrected across arms (default 0.05).'),
-        eval: z.object({ fallen_probability: z.number().min(0).max(1).optional() }).optional(),
+        course_type: z.string().optional().describe('roboracer course override (default: gym default or donut).'),
+        demo_id: z.string().optional().describe('roboracer demo set id (default: gym default or matching demo).'),
+        eval: z.object({
+          fallen_probability: z.number().min(0).max(1).optional(),
+          num_trials: z.number().int().min(1).max(50).optional().describe('roboracer eval trials per seed (default 10).'),
+        }).optional(),
       }),
       start: z.boolean().optional().describe('false saves a draft; default queues it now.'),
       dry_run: z.boolean().optional().describe('Validate and return the document without saving.'),

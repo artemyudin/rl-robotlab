@@ -15,7 +15,7 @@
 // the track renumbers them, so lap_fraction is the layout-independent position.
 import * as express from 'express';
 import { HttpError, idFilter, intParam, route } from './http';
-import { Context, summarize, SUMMARY_PROJECTION } from './runs';
+import { Context, robotFilter, summarize, SUMMARY_PROJECTION } from './runs';
 
 const ObjectID = require('mongodb').ObjectID;
 
@@ -484,24 +484,66 @@ function numParam(v: any, fallback: number, min: number, max: number): number {
 }
 
 export function mountInsights(api: express.Router, ctx: Context, db: () => any) {
-  /** The run a query names, else the running car TRAIN run, else the newest one. */
-  const pickRun = async (ref: string) => {
+  const resolveLogJob = async (ref: string, job: any): Promise<{ logId: string; sourceEvalId: string | null }> => {
+    const logs = db().collection('logs');
+    const direct = await logs.findOne(jobMatch(ref), { projection: { _id: 1 } });
+    if (direct) return { logId: ref, sourceEvalId: null };
+    if (job && job.job_type === 'TRAIN') {
+      const or: any[] = [{ source_job_id: ref }];
+      try { or.push({ source_job_id: new ObjectID(ref) }); } catch (e) { /* not an ObjectId */ }
+      const evals = await db().collection('jobs').find(
+        { $or: or, job_type: 'EVAL', status: 'DONE' },
+        { projection: { _id: 1 }, sort: { _id: -1 }, limit: 10 },
+      ).toArray();
+      for (const ev of evals) {
+        const eid = String(ev._id);
+        const hit = await logs.findOne(jobMatch(eid), { projection: { _id: 1 } });
+        if (hit) return { logId: eid, sourceEvalId: eid };
+      }
+    }
+    return { logId: ref, sourceEvalId: null };
+  };
+
+  /** The run a query names, else the running/newest weakness-capable TRAIN or EVAL run. */
+  const pickRun = async (ref: string, robotParam: string) => {
     const jobs = db().collection('jobs');
     if (ref) {
       if (!/^[0-9a-f]{24}$/i.test(ref)) throw new HttpError(400, 'run must be a 24-character run id');
       const job = await jobs.findOne(idFilter(ref), { projection: SUMMARY_PROJECTION });
       // Trajectory logs outlive a deleted run.
-      return { id: ref, run: job ? summarize(ctx, job) : null };
+      const resolved = await resolveLogJob(ref, job);
+      return { id: ref, ...resolved, run: job ? summarize(ctx, job) : null };
     }
-    const car = { $or: [{ robot: { $exists: false } }, { robot: 'roboracer' }], job_type: 'TRAIN' };
-    const job = await jobs.findOne({ ...car, status: 'IN_PROGRESS' }, { projection: SUMMARY_PROJECTION, sort: { _id: -1 } })
-      || await jobs.findOne(car, { projection: SUMMARY_PROJECTION, sort: { _id: -1 } });
-    if (!job) throw new HttpError(404, 'there are no car training runs yet');
-    return { id: String(job._id), run: summarize(ctx, job) };
+    const capable = ctx.robots().filter((r) => r.supports && r.supports.weakness_map).map((r) => r.id);
+    const robotIds = robotParam && robotParam !== 'all'
+      ? robotParam.split(',').map((s) => s.trim()).filter(Boolean)
+      : (capable.length ? capable : ['roboracer']);
+    const scope = {
+      $and: [
+        robotIds.length === 1 ? robotFilter(robotIds[0]) : { $or: robotIds.map(robotFilter) },
+        { job_type: { $in: ['TRAIN', 'EVAL'] } },
+      ],
+    };
+    const running = await jobs.findOne({ ...scope, status: 'IN_PROGRESS' }, { projection: SUMMARY_PROJECTION, sort: { _id: -1 } });
+    if (running) {
+      const id = String(running._id);
+      const resolved = await resolveLogJob(id, running);
+      return { id, ...resolved, run: summarize(ctx, running) };
+    }
+    const recent = await jobs.find(scope, { projection: SUMMARY_PROJECTION, sort: { _id: -1 }, limit: 15 }).toArray();
+    if (!recent.length) throw new HttpError(404, 'there are no training or eval runs for this robot yet');
+    for (const j of recent) {
+      const id = String(j._id);
+      const resolved = await resolveLogJob(id, j);
+      const hasLogs = await db().collection('logs').findOne(jobMatch(resolved.logId), { projection: { _id: 1 } });
+      if (hasLogs) return { id, ...resolved, run: summarize(ctx, j) };
+    }
+    const fallback = recent[0];
+    return { id: String(fallback._id), logId: String(fallback._id), sourceEvalId: null, run: summarize(ctx, fallback) };
   };
 
   api.get('/insights/weakness', route(async (req) => {
-    const { id, run } = await pickRun(String(req.query.run || ''));
+    const { id, logId, sourceEvalId, run } = await pickRun(String(req.query.run || ''), String(req.query.robot || ''));
     const bins = intParam(req.query.bins, 48, 8, 200);
     const limit = intParam(req.query.limit, 500, 1, 5000);
     const layer = LAYERS.indexOf(String(req.query.layer)) >= 0 ? String(req.query.layer) : 'weakness';
@@ -515,19 +557,20 @@ export function mountInsights(api: express.Router, ctx: Context, db: () => any) 
       minVisits: intParam(req.query.min_visits, DEFAULT_MIN_VISITS, 1, 30),
       threshold: numParam(req.query.threshold, DEFAULT_THRESHOLD, 0, 1),
     };
-    const grid = await weaknessGrid(db(), id, bins, limit);
+    const grid = await weaknessGrid(db(), logId, bins, limit);
     return {
-      run_id: id, run, episodes: grid.episodes, bins, limit, layer, weights: opts.weights, min_visits: opts.minVisits, threshold: opts.threshold,
+      run_id: id, source_eval_id: sourceEvalId, run, episodes: grid.episodes, bins, limit, layer,
+      weights: opts.weights, min_visits: opts.minVisits, threshold: opts.threshold,
       map: analyseGrid(grid, opts),
     };
   }));
 
   api.get('/insights/gates', route(async (req) => {
-    const { id, run } = await pickRun(String(req.query.run || ''));
+    const { id, logId, sourceEvalId, run } = await pickRun(String(req.query.run || ''), String(req.query.robot || ''));
     const limit = intParam(req.query.limit, 2000, 1, 20000);
-    const groups = await gateGroups(db(), id, limit);
+    const groups = await gateGroups(db(), logId, limit);
     return {
-      run_id: id, run, limit,
+      run_id: id, source_eval_id: sourceEvalId, run, limit,
       ...(analyseGates(groups, {
         minAttempts: intParam(req.query.min_attempts, 3, 1, 1e6),
         weakShare: numParam(req.query.weak_share, DEFAULT_WEAK_SHARE, 0, 1),

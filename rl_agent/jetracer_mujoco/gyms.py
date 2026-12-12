@@ -13,12 +13,18 @@ TASK_TITLES = {
     "Mjlab-Real2SimFences-Flat-JetRacer": "real2sim2026.11.15-fences-MuJoCo-v13 (JetRacer · flat)",
     "Mjlab-TrackOval-Flat-JetRacer": "JetRacer (MuJoCo) · TrackOval · flat",
     "Mjlab-TrackChicane-Flat-JetRacer": "JetRacer (MuJoCo) · TrackChicane · flat",
+    "Mjlab-WCourse-Flat-JetRacer": "wCourseJetRacer gym (FBX · Goal-1..41)",
 }
 TASK_DESCRIPTIONS = {
     "Mjlab-Real2SimFences-Flat-JetRacer": (
         "MuJoCo recreation of real2sim2026.11.15-fences-Unity6.6-v13-lockstep-0.4s: "
         "sim2real-JetRacer-v1 3D visual model, 17-deg parallel steering, 29-ray 2D lidar at 137.6 mm, "
         "IMX219 CSI camera pose, and Real2Sim fence-wrapped home mat with inset interior fences."
+    ),
+    "Mjlab-WCourse-Flat-JetRacer": (
+        "Blender wcourse-gym.fbx (Gen_Road/Curbs + Gen_Goal-1..41 cylinders) at SI metres. "
+        "Analytic goal_reached / goal_time_cost for Goal-count speed v4 (TIME_COST 0.0073). "
+        "31-D donut_no_hint obs."
     ),
 }
 

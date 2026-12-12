@@ -23,6 +23,7 @@ import { mountExperiments } from './experiments';
 import { mountDesigns } from './designs';
 import { mountLab } from './lab';
 import { mountInsights } from './weakness';
+import { mountSkills } from './skills';
 import { mountSystem, readLogChunk } from './system';
 import { clipsOf, heroClip, iso, learnStrip, stagesFor, taskLabel } from './hangar';
 
@@ -166,8 +167,9 @@ export function createApiV1(ctx: Context): express.Router {
 
   api.get('/runs', route(async (req) => {
     const and: any[] = [];
-    const robotId = String(req.query.robot || '');
-    if (robotId) and.push(robotFilter(robotId));
+    const robots = list(req.query.robot);
+    if (robots.length === 1) and.push(robotFilter(robots[0]));
+    else if (robots.length > 1) and.push({ $or: robots.map(robotFilter) });
     const statuses = list(req.query.status);
     if (statuses.length) and.push({ status: { $in: statuses } });
     const types = list(req.query.type);
@@ -491,7 +493,7 @@ export function createApiV1(ctx: Context): express.Router {
     return readLogChunk(log.path, log.floor, asked, log.note);
   }));
 
-  api.get('/runs/:id/media', route(async (req) => media(await getJob(req.params.id))));
+  api.get('/runs/:id/media', route(async (req) => media(await getJob(req.params.id), ctx)));
 
   // ---- models ----
 
@@ -920,6 +922,7 @@ export function createApiV1(ctx: Context): express.Router {
   mountExperiments(api, ctx, db);
   mountDesigns(api, ctx, db);
   mountLab(api, ctx, db);
+  mountSkills(api);
   mountInsights(api, ctx, db);
   mountSystem(api, ctx, db, () => (ctx.desiredGyms ? ctx.desiredGyms() : {}));
 

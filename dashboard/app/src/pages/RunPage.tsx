@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { ArrowLeft, Ban, Check, Copy, GitCompareArrows, RotateCcw, Trophy, Waypoints } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, GitCompareArrows, Layers, RotateCcw, Trophy, Waypoints } from 'lucide-react';
 import { compareSearch } from './ComparePage';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CurriculumStatusBadge } from '../components/curricula/CurriculumBits';
@@ -9,10 +9,10 @@ import { LogsTab } from '../components/run/LogsTab';
 import { LatestClip, MediaTab } from '../components/run/MediaTab';
 import { HeadlineChart, MetricsTab } from '../components/run/MetricsTab';
 import { RunActions } from '../components/run/RunActions';
-import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
+import { PhaseBadge, RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Button, Card, CardHeader, Empty, Progress, Spinner } from '../components/ui';
 import { api, keys, type CurriculumRunInfo, type Run } from '../lib/api';
-import { useSelectedRobot } from '../lib/robots';
+import { useRobots, useSelectedRobot } from '../lib/robots';
 import { robotUi } from '../robots';
 import { cn, formatNumber, runDuration, shortId } from '../lib/utils';
 
@@ -292,6 +292,7 @@ export function RunPage() {
   const search = useSearch({ strict: false }) as { tab?: RunTab };
   const tab: RunTab = search.tab ?? 'overview';
   const [selectedRobot] = useSelectedRobot();
+  const { data: robotsData } = useRobots();
   const navigate = useNavigate();
   const prevRobot = useRef(selectedRobot);
   useEffect(() => {
@@ -318,6 +319,7 @@ export function RunPage() {
             <h1 className="text-2xl font-semibold tracking-tight">{runTitle(run)}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <StatusBadge status={run.status} />
+              <PhaseBadge run={run} />
               {run.queue_position != null && <span>#{run.queue_position} in queue</span>}
               <RobotBadge robot={run.robot} />
               <span>{typeLabel(run.job_type)}</span>
@@ -349,6 +351,16 @@ export function RunPage() {
                 title="The checkpoints this run saved: evaluate, export or promote them"
               >
                 <Trophy className="h-4 w-4" /> Checkpoints
+              </Link>
+            )}
+            {(run.job_type === 'TRAIN' || run.job_type === 'EVAL') && robotsData?.find((r) => r.id === run.robot)?.supports?.weakness_map && (
+              <Link
+                to="/insights"
+                search={{ run: run.id }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border bg-card px-3.5 text-sm font-medium hover:bg-muted"
+                title="Track weakness map and goal gate stats for this run"
+              >
+                <Layers className="h-4 w-4" /> Insights
               </Link>
             )}
             <RunActions run={run} />

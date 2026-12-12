@@ -37,8 +37,8 @@ skill accurate, concise and grounded in the codebase (`docs/self-improvement-loo
 - Grep/read every tool name, argument, CLI command, and file path mentioned in `SKILL.md` to confirm none went stale.
 
 **5. Re-run bench checks and tests, then report the delta.**
-- Run `node --test agent/test/skills.test.js` and parse all `skills/<target>/bench/*.yaml` with `yaml.safe_load`.
-- Walk through **every** case in `skills/<target>/bench/` (existing cases + the new regression check; until Phase 2d `skill_bench` automation exists, run them by hand or against the relevant dry-run/check tools) to ensure fixing one case didn't regress another or bloat tool calls.
+- Run `check_skill` (or `node --test agent/test/skills.test.js agent/test/skill_bench.test.js`) to verify front matter, `.cursor/rules/skills.mdc` sync, grounded path/tool references, and YAML parsing across every `skills/<target>/bench/*.yaml`.
+- Run `bench_skill` on `skills/<target>` (or walk through every case against dry-run/check tools; pass `candidate_text` to A/B score the edited `SKILL.md` against the prior one) to ensure fixing one case didn't regress another or bloat tool calls.
 - Report: the root-cause evidence, the `SKILL.md` + `bench/` diff, the before/after status across all bench cases, and any separate code/tool fixes needed.
 
 ## Rules

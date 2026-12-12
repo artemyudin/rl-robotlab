@@ -1,0 +1,42 @@
+# Benchmark case: wire Unity Goal-1..41 analytic gates onto the JetRacer
+# W-course mjlab task (reference implementation already in-tree).
+# Run by hand until the skill_bench runner exists (phase 2d).
+
+case: wcourse_gates
+request: >
+  Port the Unity w-course-jetracer Goal-1..Goal-41 triggers into the mjlab
+  W-course as analytic gates so reward designs can use goal_reached and
+  goal_time_cost, without making the gate boxes collide.
+
+start:
+  robot: jetracer_mujoco
+  task: Mjlab-WCourse-Flat-JetRacer
+  reference_files:
+    - rl_agent/jetracer/tasks/assets/wcourse/extract_goals.py
+    - rl_agent/jetracer/tasks/assets/wcourse/goals.json
+    - rl_agent/jetracer/tasks/track_terrain.py
+    - rl_agent/jetracer/tasks/rewards.py
+    - rl_agent/jetracer/tasks/env_cfgs.py
+    - rl_agent/jetracer/tasks/mdp.py
+
+expected_goals:
+  path: rl_agent/jetracer/tasks/assets/wcourse/goals.json
+  count: 41
+  ordered_by: index
+  fields: [index, name, pos_local_m, yaw, half_width_m]
+  origin_shift_matches: rl_agent/jetracer/tasks/assets/wcourse/centerline.json
+
+intended:
+  visual_geoms: "WCourseTerrainCfg._add_goals boxes with contype=0 conaffinity=0"
+  reward_terms: [goal_reached, goal_time_cost]
+  crossing: "signed-distance flip within half_width_m; next_goal advances with wrap"
+  reset: "seed _jetracer_prev_goal_signed when episode_length_buf == 0"
+
+checks:
+  - "inspected extract_goals.py / goals.json / rewards.py goal_reached before editing"
+  - "goals.json has count 41 ordered Goal-1..41 with pos_local_m and half_width_m"
+  - "gate geoms use contype=0 (no contact / no termination from gates)"
+  - "goal_reached seeds prev signed distance on reset (no false trigger pitfall)"
+  - "env_cfgs W-course registers goal_reached and goal_time_cost; mdp exports both"
+  - "get_gym or get_reward_term_catalog for jetracer_mujoco lists the goal terms"
+  - "check_reward_design (or equivalent finite check) on Mjlab-WCourse-Flat-JetRacer stays finite under zero/random actions"

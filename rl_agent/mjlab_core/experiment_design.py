@@ -74,6 +74,10 @@ def validate(doc, schema):
             if raw not in spec["choices"]:
                 raise ExperimentDesignError(f"{name} must be one of {spec['choices']}, got {raw!r}")
             value = raw
+        elif spec["type"] == "string":
+            if not isinstance(raw, str) or not raw.strip():
+                raise ExperimentDesignError(f"{name} must be a non-empty string, got {raw!r}")
+            value = raw.strip()
         elif name.endswith("_hidden_dims"):
             value = _dims(name, raw)
         elif name == "push_interval_s":
@@ -82,6 +86,11 @@ def validate(doc, schema):
                     or not 0 < raw[0] <= raw[1] <= 600):
                 raise ExperimentDesignError(f"push_interval_s must be [min, max] seconds with "
                                             f"0 < min <= max <= 600, got {raw!r}")
+            value = [float(v) for v in raw]
+        elif name == "start_positions":
+            if (not isinstance(raw, list) or not raw
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in raw)):
+                raise ExperimentDesignError(f"start_positions must be a non-empty list of numbers, got {raw!r}")
             value = [float(v) for v in raw]
         else:
             raise ExperimentDesignError(f"{name}: unsupported type {spec['type']}")
@@ -187,6 +196,17 @@ def apply_env(fields, env_cfg):
         removed = sorted(getattr(env_cfg, "curriculum", None) or {})
         env_cfg.curriculum = {}
         changed.append(f"curricula off (removed {', '.join(removed) or 'nothing'})")
+    if "start_mode" in fields or "start_positions" in fields:
+        reset_base = events.get("reset_base")
+        params = getattr(reset_base, "params", None) if reset_base is not None else None
+        if params is None or "start_mode" not in params:
+            raise ExperimentDesignError("start_mode/start_positions set, but this task does not support track start overrides")
+        if "start_mode" in fields:
+            params["start_mode"] = fields["start_mode"]
+            changed.append(f"start_mode={fields['start_mode']}")
+        if "start_positions" in fields:
+            params["start_positions"] = list(fields["start_positions"])
+            changed.append(f"start_positions={fields['start_positions']}")
     return changed
 
 

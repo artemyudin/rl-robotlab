@@ -28,7 +28,7 @@ class ClipRenderer:
 
     def __init__(self, task_id, seconds, device, *, camera=None, clip_size=(640, 480),
                  clip_dir="clips", unity_tasks=None, register_modules=(), clip_label=None,
-                 director=None):
+                 director=None, stop_on_done=False):
         self.task_id = (unity_tasks or {}).get(task_id, task_id)
         self.seconds = seconds
         self.device = device
@@ -39,6 +39,7 @@ class ClipRenderer:
         self.clip_label = (clip_label or "").strip() or None
         self.shows_pushes = False
         self.director = director
+        self.stop_on_done = bool(stop_on_done)
         self._env = None
 
     def _build(self):
@@ -85,8 +86,17 @@ class ClipRenderer:
                 return out
             if self._env is None:
                 self._build()
-            self._runner.load(str(checkpoint), map_location=self.device)
-            policy = self._runner.get_inference_policy(device=self.device)
+            try:
+                from jetracer_mujoco.sac_awac import SacInferenceRunner, is_sac_checkpoint
+            except ImportError:
+                is_sac_checkpoint = None
+            if is_sac_checkpoint is not None and is_sac_checkpoint(checkpoint):
+                runner = SacInferenceRunner(self._env, device=self.device)
+                runner.load(str(checkpoint), map_location=self.device)
+            else:
+                runner = self._runner
+                runner.load(str(checkpoint), map_location=self.device)
+            policy = runner.get_inference_policy(device=self.device)
             step = f"iteration {core_launch.checkpoint_iteration(checkpoint)}"
             text = f"{self.clip_label} · {step}" if self.clip_label else step
             started = time.time()
@@ -99,9 +109,13 @@ class ClipRenderer:
                     director = self.director(self._raw_env, checkpoint) if self.director else None
                     seconds = max(self.seconds, getattr(director, "min_seconds", 0))
                     steps = int(seconds * self.fps)
+                    rendered = 0
                     for frame in range(steps):
                         obs, _, dones, _ = self._env.step(policy(obs))
-                        if hasattr(policy, "reset") and dones.bool().any():
+                        done = bool(dones.bool().any())
+                        if self.stop_on_done and done and rendered > 0:
+                            break
+                        if hasattr(policy, "reset") and done:
                             policy.reset(dones.bool())
                         tags = []
                         if director is not None and (tag := director.step(frame)):
@@ -116,7 +130,10 @@ class ClipRenderer:
                         shove_left = max(0, shove_left - 1)
                         frame_text = " · ".join([text, *tags])
                         media.add(label(self._raw_env.render(), frame_text, self._font))
-            print(f"rendered {out}: {steps} frames in {time.time() - started:.1f}s", flush=True)
+                        rendered += 1
+                        if self.stop_on_done and done:
+                            break
+            print(f"rendered {out}: {rendered} frames in {time.time() - started:.1f}s", flush=True)
             return out
 
     def close(self):
@@ -156,7 +173,8 @@ def watch(renderer, run_dir, clip_dir="clips"):
 
 
 def run_cli(camera=None, clip_size=(640, 480), clip_dir="clips",
-            default_seconds=5, unity_tasks=None, register_modules=(), director=None):
+            default_seconds=5, unity_tasks=None, register_modules=(), director=None,
+            stop_on_done=False):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("task_id")
     parser.add_argument("--watch", type=Path, metavar="RUN_DIR")
@@ -167,6 +185,8 @@ def run_cli(camera=None, clip_size=(640, 480), clip_dir="clips",
     parser.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--label", default="",
                         help="optional overlay prefix (curriculum stage name)")
+    parser.add_argument("--stop-on-done", action="store_true", default=stop_on_done,
+                        help="end each clip on episode termination/crash instead of continuing")
     args = parser.parse_args()
     if args.out and args.checkpoints and not args.progression:
         args.progression, args.checkpoints = args.checkpoints, []
@@ -177,7 +197,8 @@ def run_cli(camera=None, clip_size=(640, 480), clip_dir="clips",
     renderer = ClipRenderer(args.task_id, args.seconds, args.device,
                             camera=camera, clip_size=clip_size, clip_dir=clip_dir,
                             unity_tasks=unity_tasks, register_modules=register_modules,
-                            clip_label=args.label, director=director)
+                            clip_label=args.label, director=director,
+                            stop_on_done=args.stop_on_done)
     try:
         if args.watch:
             watch(renderer, args.watch, clip_dir=clip_dir)

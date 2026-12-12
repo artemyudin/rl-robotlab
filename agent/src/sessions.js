@@ -49,7 +49,13 @@ export async function listSessions() {
   for (const name of names.filter((n) => n.endsWith('.json'))) {
     try {
       const s = JSON.parse(await fs.readFile(path.join(config.sessionsDir, name), 'utf8'));
-      out.push({ id: s.id, title: s.title || 'Untitled', created: s.created, updated: s.updated });
+      out.push({
+        id: s.id,
+        title: s.title || 'Untitled',
+        created: s.created,
+        updated: s.updated,
+        ...(s.archived ? { archived: true } : {}),
+      });
     } catch { /* skip unreadable */ }
   }
   return out.sort((a, b) => (a.updated < b.updated ? 1 : -1));

@@ -211,6 +211,22 @@ services:
       # magic-link decision tokens minted by the madscientist
       # email_bridge. Must match the madscientist service's value.
       - MADSCIENTIST_TOKEN_SECRET=${MADSCIENTIST_TOKEN_SECRET:-}
+      # Sign-in page. Empty stays off. set_lab_auth writes DASHBOARD_AUTH_ENABLED
+      # and recreates this service; it is not the host agent's AUTH_ENABLED.
+      - AUTH_ENABLED=${DASHBOARD_AUTH_ENABLED:-}
+      - AUTH_SESSION_SECRET=${AUTH_SESSION_SECRET:-}
+      - AUTH_DEV_PASSWORD=${AUTH_DEV_PASSWORD:-}
+      - AUTH_DEV_MFA_CODE=${AUTH_DEV_MFA_CODE:-}
+      - AUTH_GOD_EMAILS=${AUTH_GOD_EMAILS:-}
+      - AUTH_OIDC_ISSUER=${AUTH_OIDC_ISSUER:-}
+      - AUTH_OIDC_CLIENT_ID=${AUTH_OIDC_CLIENT_ID:-}
+      - AUTH_OIDC_CLIENT_SECRET=${AUTH_OIDC_CLIENT_SECRET:-}
+      - AUTH_OIDC_REDIRECT_URI=${AUTH_OIDC_REDIRECT_URI:-}
+      - AUTH_GITHUB_CLIENT_ID=${AUTH_GITHUB_CLIENT_ID:-}
+      - AUTH_GITHUB_CLIENT_SECRET=${AUTH_GITHUB_CLIENT_SECRET:-}
+      - AUTH_GITHUB_REDIRECT_URI=${AUTH_GITHUB_REDIRECT_URI:-}
+      - AUTH_GOD_GITHUB=${AUTH_GOD_GITHUB:-}
+      - DASHBOARD_PUBLIC_URL=${DASHBOARD_PUBLIC_URL:-}
     volumes:
       - type: bind
         source: ./dashboard
@@ -222,6 +238,12 @@ services:
         source: ./robots
         target: /robots
         read_only: true
+      - type: bind
+        source: ./skills
+        target: /skills
+      - type: bind
+        source: ./.cursor/rules
+        target: /cursor_rules
       # Saved models, mounted at the SAME container path the trainer uses
       # (/saved_models) so the dashboard's /delete_model can remove a
       # model's on-disk files by its stored `location` (e.g.
@@ -427,6 +449,11 @@ services:
       RESEARCH_CYCLE_INTERVAL_SECONDS: ${RESEARCH_CYCLE_INTERVAL_SECONDS:-21600}
       OUTCOME_POLL_INTERVAL_SECONDS: ${OUTCOME_POLL_INTERVAL_SECONDS:-300}
       AUTO_REJECT_AFTER_HOURS: ${AUTO_REJECT_AFTER_HOURS:-96}
+      # "skills_ab" (default): continuous skill-improvement A/B experiments via experiment-engine.
+      # "arxiv": legacy paper-proposal + judge loop.
+      MADSCIENTIST_MODE: ${MADSCIENTIST_MODE:-skills_ab}
+      SKILL_CYCLE_INTERVAL_SECONDS: ${SKILL_CYCLE_INTERVAL_SECONDS:-7200}
+      MAX_ACTIVE_EXPERIMENTS: ${MAX_ACTIVE_EXPERIMENTS:-1}
 
     volumes:
       # The whole repo, READ-ONLY. Used for:

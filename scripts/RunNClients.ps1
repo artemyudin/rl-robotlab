@@ -27,7 +27,7 @@
     instances/0 mutex, blocking actor 0 from launching).
 
 .PARAMETER N
-    Number of clients to spawn. Default 2. Each gets Index 0..N-1.
+    Number of clients to spawn. Default 1. Each gets Index 0..N-1.
 
 .PARAMETER RosIp
     Forwarded to each RunClientWrapper.ps1. Default 127.0.0.1, since
@@ -42,6 +42,13 @@
     960x540 windowed, "Fastest" quality. Pass -Popup for the historical
     320x240 borderless tile (good for stacking many actors on one
     screen during long training runs).
+
+.PARAMETER Headless
+    Forwarded to each RunClientWrapper.ps1 (-batchmode). Default $true.
+
+.PARAMETER MaxPrivateMemoryGB
+.PARAMETER MaxAgeHours
+    Forwarded to each RunClientWrapper.ps1 memory/age recycle limits.
 
 .PARAMETER StaggerSeconds
     Seconds to wait between supervisor spawns. Without a stagger, all N
@@ -88,12 +95,15 @@
 #>
 [CmdletBinding()]
 param(
-    [int]$N = 2,
+    [int]$N = 1,
     [string]$RosIp = '127.0.0.1',
     [int]$WindowWidth = 0,
     [int]$WindowHeight = 0,
     [string]$WindowQuality = 'Fastest',
     [switch]$Popup,
+    [bool]$Headless = $true,
+    [double]$MaxPrivateMemoryGB = 12,
+    [double]$MaxAgeHours = 6,
     [double]$StaggerSeconds = 15.0,
     [int]$GridCols = -1,
     [int]$GridRows = -1,
@@ -126,7 +136,8 @@ $ErrorActionPreference = 'Stop'
 # been recycled. Get-RegisteredSupervisors already filters those
 # out, but resetting upfront keeps the on-disk state small and the
 # code paths predictable.
-Clear-StackState
+# Keep SMART-E agent supervisor registrations across Unity relaunches.
+Clear-StackState -KeepRoles @('agent')
 
 $wrapperPath = Join-Path $PSScriptRoot 'RunClientWrapper.ps1'
 if (-not (Test-Path -LiteralPath $wrapperPath)) {
@@ -213,7 +224,8 @@ $gridLayoutMsg = if ($GridCols -gt 0 -and $GridRows -gt 0) {
 }
 $hostMsg = if ($useWt) { "wt tabs in window '$wtWindowName'" } else { 'separate powershell consoles' }
 $visibilityMsg = if ($Minimized) { 'minimized' } else { 'normal' }
-Write-Host "Launching $N supervised Unity clients (stagger ${StaggerSeconds}s, ${gridLayoutMsg}, ${hostMsg}, ${visibilityMsg})..."
+$modeMsg = if ($Headless) { 'headless' } else { 'windowed' }
+Write-Host "Launching $N supervised Unity clients ($modeMsg, stagger ${StaggerSeconds}s, ${gridLayoutMsg}, ${hostMsg}, ${visibilityMsg})..."
 
 # We build the spawned-powershell argument list as a single explicitly-
 # quoted string. PowerShell 5.1's Start-Process -ArgumentList @(...) joins
@@ -230,18 +242,21 @@ for ($i = 0; $i -lt $N; $i++) {
     $exePath = $indexExePaths[$i]
     $psCmdLine = @(
         '-NoExit'
-        '-File "{0}"'           -f $wrapperPath
-        '-Index {0}'            -f $i
-        '-RosIp "{0}"'          -f $RosIp
-        '-Path "{0}"'           -f $exePath
-        '-GymSource "{0}"'      -f $gymSourceExe
-        '-WindowWidth {0}'      -f $WindowWidth
-        '-WindowHeight {0}'     -f $WindowHeight
-        '-WindowQuality "{0}"'  -f $WindowQuality
-        '-GridCols {0}'         -f $GridCols
-        '-GridRows {0}'         -f $GridRows
+        '-File "{0}"'                -f $wrapperPath
+        '-Index {0}'                 -f $i
+        '-RosIp "{0}"'               -f $RosIp
+        '-Path "{0}"'                -f $exePath
+        '-GymSource "{0}"'           -f $gymSourceExe
+        '-WindowWidth {0}'           -f $WindowWidth
+        '-WindowHeight {0}'          -f $WindowHeight
+        '-WindowQuality "{0}"'       -f $WindowQuality
+        '-GridCols {0}'              -f $GridCols
+        '-GridRows {0}'              -f $GridRows
+        '-MaxPrivateMemoryGB {0}'    -f $MaxPrivateMemoryGB
+        '-MaxAgeHours {0}'           -f $MaxAgeHours
     ) -join ' '
-    if ($Popup) { $psCmdLine += ' -Popup' }
+    if ($Popup)    { $psCmdLine += ' -Popup' }
+    if ($Headless) { $psCmdLine += ' -Headless' }
 
     $startArgs = @{ PassThru = $true }
     if ($Minimized) { $startArgs.WindowStyle = 'Minimized' }

@@ -56,6 +56,11 @@
     you don't want the auto-recovery loop interfering, or if you're
     starting the Watchdog separately with custom parameters.
 
+.PARAMETER SkipAgent
+    Skip starting the host-side SMART-E chat bridge (agent/ on port
+    8790). By default Start-Stack launches it after compose is up so
+    Ctrl+/ in the Lab UI works without a separate ``cd agent; npm start``.
+
 .PARAMETER Duck
     Also start the duck-trainer service from compose/duck.yml (Microduck
     training with mjlab on MuJoCo Warp). Off by default; the duck needs
@@ -87,12 +92,13 @@
 #>
 [CmdletBinding()]
 param(
-    [int]$N = 2,
+    [int]$N = 1,
     [double]$StaggerSeconds = 15,
     [switch]$Popup,
     [int]$WaitForRosServersSeconds = 8,
     [switch]$SkipUnity,
     [switch]$SkipWatchdog,
+    [switch]$SkipAgent,
     [switch]$Duck,
     [switch]$SkipDuckViewer
 )
@@ -107,9 +113,15 @@ if ($Duck) { $composeFiles += @('-f', 'compose/duck.yml') }
 Write-Host "Starting docker compose stack (with scale overlay$(if ($Duck) { ' and duck-trainer' }))..."
 Push-Location $repoRoot
 try {
-    docker compose @composeFiles up -d
-    if ($LASTEXITCODE -ne 0) {
-        throw "docker compose up failed with code $LASTEXITCODE"
+    # Docker prints progress on stderr; with $ErrorActionPreference=Stop that
+    # becomes a NativeCommandError even when exit code is 0.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    docker compose @composeFiles up -d --remove-orphans
+    $composeExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($composeExit -ne 0) {
+        throw "docker compose up failed with code $composeExit"
     }
 } finally {
     Pop-Location
@@ -122,6 +134,25 @@ if ($Duck -and -not $SkipDuckViewer) {
     } catch {
         Write-Warning "Duck live view did not start: $_"
     }
+}
+
+# ---- SMART-E host bridge ----------------------------------------------
+# Runs on the Windows host (not in compose): repo edits, MCP console,
+# Unity/PowerShell tools. Start even with -SkipUnity so the Lab chat works.
+if (-not $SkipAgent) {
+    $startAgent = Join-Path $PSScriptRoot 'Start-Agent.ps1'
+    if (Test-Path -LiteralPath $startAgent) {
+        Write-Host "Starting SMART-E assistant bridge..."
+        try {
+            & $startAgent
+        } catch {
+            Write-Warning "SMART-E bridge did not start: $_. Start later with scripts\Start-Agent.ps1"
+        }
+    } else {
+        Write-Host "  WARNING: Start-Agent.ps1 not found; Lab Ctrl+/ chat will stay offline."
+    }
+} else {
+    Write-Host "Skipping SMART-E bridge (-SkipAgent)."
 }
 
 if ($SkipUnity) {

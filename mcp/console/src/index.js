@@ -27,6 +27,8 @@ import * as robots from './tools/robots.js';
 import * as tasks from './tools/tasks.js';
 import * as services from './tools/services.js';
 import * as dashboard from './tools/dashboard.js';
+import * as sentis from './tools/sentis.js';
+import * as auth from './tools/auth.js';
 
 export function createServer() {
   const server = new McpServer(
@@ -51,12 +53,14 @@ export function createServer() {
         + 'on or off without restarting the stack; supervisors pick it up on their next gym poll (~10 s). '
         + 'Patched Unity players: rebuild_gym_inplace builds unity/unity6.6 and robocopy /MIR over the existing gym folder '
         + '(pause the car job first) so the same gym_file_path picks up the fix. '
+        + 'In-player mjlab policies: deploy_sentis_scene clones a gym scene, strips RosNode, and binds a 31x2 ONNX with Sentis '
+        + '(skills/deploy-sentis-gym/SKILL.md). It does not replace ros-server for the existing lockstep gyms. '
         + 'Creating training jobs: pass only the settings the user gave. create_job answers needs_decision when the expert '
         + 'demos, iterations, reward design or experiment design are open or ambiguous; ask the user those questions, '
         + 'options with the recommended one first, and call again with their answers. Don\'t fill them in yourself.',
     },
   );
-  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services, dashboard]) {
+  for (const group of [jobs, weakness, models, designs, gymsDemos, madscientist, releases, unity, curricula, media, experiments, robots, tasks, services, dashboard, sentis, auth]) {
     group.register(server);
   }
   return server;

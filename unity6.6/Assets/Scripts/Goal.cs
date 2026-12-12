@@ -46,10 +46,10 @@ public class Goal : MonoBehaviour
 
     void OnTriggerEnter(Collider hit)
     {
-        Debug.Log("collided with " + hit.transform.gameObject.name);
+        // No per-contact Debug.Log: MuJoCo self/wheel triggers fire often and
+        // the string churn + Player.log growth adds host memory pressure.
         if (IsCar(hit))
         {
-           Debug.Log("set goal zz complete to true");
            goalComplete=true;
         }
     }

@@ -31,6 +31,11 @@ public class HudOverlay : MonoBehaviour
     public Color wheelColor = new Color(0.92f, 0.95f, 1f, 1f);
 
     private bool _hudOn = true;
+
+    /// <summary>
+    /// Sentis gyms draw only the top-centre m/s line. The wheel panel is the ROS gym HUD.
+    /// </summary>
+    public bool speedOnly;
     private CarController _car;
     private Texture2D _wheelTex;
     private Texture2D _panelTex;
@@ -49,7 +54,9 @@ public class HudOverlay : MonoBehaviour
         {
             // Launch convention (RosBootstrap): unityPort = 5005 + actor_index,
             // so each window maps 1:1 to its actor/client index.
-            var ros = ROSConnection.instance;
+            // Find the connection if the scene already has one. Do not touch
+            // ROSConnection.instance: that getter creates the TCP prefab.
+            var ros = FindFirstObjectByType<ROSConnection>();
             if (ros != null)
             {
                 int idx = ros.unityPort - 5005;
@@ -103,12 +110,23 @@ public class HudOverlay : MonoBehaviour
         if (!_hudOn) return;
         EnsureAssets();
         var car = ResolveCar();
-        if (car == null) return;
+        var mj = FindFirstObjectByType<MuJoCoCarDriver>();
+        if (car == null && mj == null) return;
+
+        float speed = 0f;
+        if (mj != null) speed = mj.GetForwardSpeed();
+        else try { speed = car.GetSpeed(); } catch { speed = 0f; }
+
+        // Sentis gyms use the same plain top-centre m/s line as the real2sim
+        // MuJoCo Sentis scene. The wheel, steer and force panel is the ROS gym HUD.
+        if (speedOnly || car == null || FindAnyObjectByType<SentisCarDriver>() != null)
+        {
+            DrawSpeed(speed);
+            return;
+        }
 
         float steerNorm = Mathf.Clamp(car.angle, -1f, 1f);
         float wheelDeg = steerSign * steerNorm * maxWheelDeg;
-        float speed = 0f;
-        try { speed = car.GetSpeed(); } catch { speed = 0f; }
         float force = car.acceleration;
 
         // Logical pixels from here down (see OverlayUi): every size in this
@@ -198,6 +216,15 @@ public class HudOverlay : MonoBehaviour
         GUI.Label(new Rect(cx - panelWidth * 0.5f, csiY, panelWidth, 18f),
                   csi, _labelStyle);
 
+        OverlayUi.End(guiPrev);
+    }
+
+    void DrawSpeed(float speed)
+    {
+        Matrix4x4 guiPrev = OverlayUi.Begin();
+        float cx = OverlayUi.LogicalWidth * 0.5f;
+        GUI.Label(new Rect(cx - panelWidth * 0.5f, topMargin, panelWidth, 30f),
+                  speed.ToString("0.0") + " m/s", _speedStyle);
         OverlayUi.End(guiPrev);
     }
 

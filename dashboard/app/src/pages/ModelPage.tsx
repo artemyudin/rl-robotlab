@@ -15,7 +15,9 @@ import { summarize } from '../lib/stats';
 import { cn, formatNumber, shortId, timeAgo } from '../lib/utils';
 
 const CAR_ORDER = ['avg_goals_per_episode', 'steps_per_goal', 'episode_counts', 'returns', 'episode_lengths', 'avg_speeds', 'avg_steering_angle_ratios'];
-const MJLAB_ORDER = ['fall_rate', 'mean_return', 'mean_episode_length', 'mean_reward_per_step'];
+const MJLAB_ORDER = ['fall_rate', 'mean_return', 'mean_episode_length', 'mean_reward_per_step', 'goals_per_episode', 'goals_total', 'goals_last30'];
+// Only some tasks report these (e.g. gates); hide the row when a model has none.
+const MJLAB_OPTIONAL = new Set(['goals_per_episode', 'goals_total', 'goals_last30']);
 
 function CopyText({ text, label }: { text: string; label?: ReactNode }) {
   const [done, setDone] = useState(false);
@@ -162,7 +164,9 @@ function MjlabEval({ data }: { data: ModelDetail }) {
   return (
     <div className="px-4">
       <dl className="divide-y">
-        {MJLAB_ORDER.map((k) => <Detail key={k} label={METRIC_LABELS[k]}>{formatMetric(k, num(k))}</Detail>)}
+        {MJLAB_ORDER.filter((k) => !MJLAB_OPTIONAL.has(k) || num(k) != null).map((k) => (
+          <Detail key={k} label={METRIC_LABELS[k]}>{formatMetric(k, num(k))}</Detail>
+        ))}
         <Detail label="Episodes">{num('episodes') != null ? `${num('episodes')} (${num('falls') ?? 0} falls, ${num('timeouts') ?? 0} timeouts)` : null}</Detail>
         <Detail label="Conditions">{num('num_envs') != null ? `${num('num_envs')} robots × ${num('steps')} steps` : null}</Detail>
         <Detail label="Eval job">

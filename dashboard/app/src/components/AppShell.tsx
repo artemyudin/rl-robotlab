@@ -1,8 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet } from '@tanstack/react-router';
 import {
   Activity, Bot, FlaskConical, GitCompareArrows, Home, Layers, Moon, Palette, Server, Sparkles, Sun, Trophy, Waypoints,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
+import { api, keys } from '../lib/api';
+import { setLabToken } from '../lib/agent';
 import { useLiveStatus } from '../lib/live';
 import { robotTone, useRobots, useSelectedRobot } from '../lib/robots';
 import { cn } from '../lib/utils';
@@ -122,7 +125,26 @@ function useAgentOpen(): [boolean, (open: boolean) => void] {
   return [open, set];
 }
 
+function SignIn() {
+  return (
+    <div className="grid h-full place-items-center bg-background px-6">
+      <div className="max-w-md space-y-4 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+        <p className="text-sm text-muted-foreground">
+          Sign in with GitHub. The account must have two-factor authentication turned on.
+        </p>
+        <a href="/api/v1/auth/login" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground">
+          Continue
+        </a>
+      </div>
+    </div>
+  );
+}
+
 export function AppShell() {
+  const { data: session } = useQuery({ queryKey: keys.session, queryFn: api.session, staleTime: 30_000 });
+  useEffect(() => { setLabToken(session?.agent_token || ''); }, [session?.agent_token]);
+  const god = !session?.enabled || session.role === 'god';
   const [agentOpen, setAgentOpen] = useAgentOpen();
   // Stays mounted once opened, so closing the panel doesn't cut off a reply.
   const [agentMounted, setAgentMounted] = useState(agentOpen);
@@ -138,11 +160,13 @@ export function AppShell() {
           </div>
           <div className="hidden leading-tight lg:block">
             <p className="text-sm font-semibold">Robot Lab</p>
-            <p className="text-[11px] text-muted-foreground">Training & evaluation</p>
+            <p className="text-[11px] text-muted-foreground">
+              {session?.enabled ? (god ? 'God mode' : 'User') : 'Auth off'}
+            </p>
           </div>
         </div>
         <nav className="flex flex-col gap-0.5 px-2 lg:px-3">
-          {NAV.map(({ to, label, icon: Icon }) => (
+          {NAV.filter((item) => god || item.to !== '/system').map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
@@ -177,7 +201,7 @@ export function AppShell() {
         </div>
       </aside>
       <main className="min-w-0 flex-1 overflow-y-auto">
-        <Outlet />
+        {session?.enabled && !session.authenticated ? <SignIn /> : <Outlet />}
       </main>
       {agentMounted && <AgentPanel hidden={!agentOpen} onClose={() => setAgentOpen(false)} />}
       <FeedbackHost />

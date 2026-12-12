@@ -7,13 +7,14 @@ import {
 } from '../components/lab/LabBits';
 import { ExperimentList } from '../components/lab/Experiments';
 import { DecisionPanel } from '../components/lab/ProposalActions';
+import { SkillsPanel } from '../components/lab/Skills';
 import { Badge, Card, Empty, Input, Select, Spinner } from '../components/ui';
 import { experimentsApi, keys, labApi, type LabSummary, type Proposal, type ProposalGroup, type ProposalStatus } from '../lib/api';
 import { cn, formatNumber, timeAgo } from '../lib/utils';
 
-export const LAB_TABS = ['pending', 'in_flight', 'outcomes', 'all', 'experiments', 'activity'] as const;
+export const LAB_TABS = ['pending', 'in_flight', 'outcomes', 'all', 'experiments', 'skills', 'activity'] as const;
 export type LabTab = (typeof LAB_TABS)[number];
-export interface LabSearch { tab?: LabTab; status?: string; q?: string; page?: number; agent?: string }
+export interface LabSearch { tab?: LabTab; status?: string; q?: string; page?: number; agent?: string; skill?: string }
 
 const POLL_MS = 10_000;
 const PAGE = 25;
@@ -21,7 +22,7 @@ const ACTIVITY_PAGE = 30;
 
 const TAB_LABEL: Record<LabTab, string> = {
   pending: 'Awaiting you', in_flight: 'In flight', outcomes: 'Outcomes', all: 'All proposals', experiments: 'Experiments',
-  activity: 'Activity',
+  skills: 'Skills', activity: 'Activity',
 };
 
 export function LabPage() {
@@ -33,14 +34,14 @@ export function LabPage() {
     refetchInterval: 30_000,
   });
   const proposedExperiments = experiments.data?.counts.proposed;
-  const tab: LabTab = search.tab ?? (groups && !groups.pending ? (groups.in_flight ? 'in_flight' : 'outcomes') : 'pending');
+  const tab: LabTab = search.tab ?? (groups?.pending ? 'pending' : groups?.in_flight ? 'in_flight' : 'experiments');
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-6 p-4 sm:p-8">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Lab</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          SMART-E drafts experiments; JUDG-E grades them. Once you approve, the stack queues the runs and scores the outcome.
+          SMART-E continuously runs skill-improvement A/B experiments at idle priority and proposes winning defaults here.
         </p>
       </div>
 
@@ -48,13 +49,13 @@ export function LabPage() {
 
       <nav className="-mb-2 flex gap-1 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]">
         {LAB_TABS.map((t) => {
-          const n = t === 'all' || t === 'activity' ? null : t === 'experiments' ? proposedExperiments : groups?.[t as ProposalGroup];
+          const n = t === 'all' || t === 'activity' || t === 'skills' ? null : t === 'experiments' ? proposedExperiments : groups?.[t as ProposalGroup];
           return (
             <Link key={t} to="/lab" search={{ tab: t }}
               className={cn('-mb-px flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 pb-2.5 pt-1 text-sm transition-colors',
                 t === tab ? 'border-primary font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground')}>
               {TAB_LABEL[t]}
-              {n ? <Badge tone={t === 'pending' ? 'violet' : 'neutral'} className="px-1.5 py-0 text-[10px]">{n}</Badge> : null}
+              {n ? <Badge tone={t === 'pending' || t === 'experiments' ? 'violet' : 'neutral'} className="px-1.5 py-0 text-[10px]">{n}</Badge> : null}
             </Link>
           );
         })}
@@ -63,7 +64,8 @@ export function LabPage() {
       {tab === 'pending' ? <PendingList />
         : tab === 'activity' ? <ActivityFeed search={search} />
           : tab === 'experiments' ? <ExperimentList />
-            : <ProposalTable tab={tab} search={search} />}
+            : tab === 'skills' ? <SkillsPanel selected={search.skill} />
+              : <ProposalTable tab={tab} search={search} />}
     </div>
   );
 }

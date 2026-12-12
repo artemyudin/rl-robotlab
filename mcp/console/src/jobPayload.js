@@ -101,7 +101,7 @@ export async function wantsDuck(o, lists) {
 
 // Car-only create_job arguments, reported when a duck job is given them.
 const CAR_ONLY_ARGS = [
-  'model_type', 'robot_type', 'course_type', 'demo', 'demo_job_id', 'allow_no_demos', 'num_iterations',
+  'model_type', 'robot_type', 'course_type', 'demo_job_id', 'allow_no_demos', 'num_iterations',
   'training_steps', 'skip_first_eval', 'corner_radius_val', 'curvature_difficulty_val', 'demo_step_budget', 'clip_interval',
   'num_trials', 'num_eval_episodes', 'location', 'eval_all_stages', 'eval_stage_start', 'eval_stage_end',
   'headless',
@@ -109,7 +109,7 @@ const CAR_ONLY_ARGS = [
 // Duck-only arguments, reported when a car job is given them.
 const DUCK_ONLY_ARGS = [
   'name', 'init_from', 'model', 'num_envs', 'max_iterations', 'save_interval', 'seed',
-  'eval_num_envs', 'eval_steps',
+  'eval_num_envs', 'eval_steps', 'start_mode', 'start_positions',
 ];
 
 function positiveInt(v, label) {
@@ -143,6 +143,14 @@ export async function buildDuckJob(o, lists = pickLists()) {
   }
   const payload = { robot, job_type: jobType, status: o.status || 'NOT_STARTED', create_date: new Date().toISOString() };
   if (o.name) payload.name = String(o.name);
+  const startSettings = {};
+  if (o.start_mode) startSettings.start_mode = String(o.start_mode);
+  if (Array.isArray(o.start_positions) && o.start_positions.length) {
+    startSettings.start_positions = o.start_positions.map(Number);
+  }
+  if (Object.keys(startSettings).length && jobType !== 'EXPORT') {
+    payload.stage_settings = startSettings;
+  }
 
   if (jobType === 'TRAIN') {
     if (!o.gym) throw new Error(`gym is required for a ${robot} TRAIN job: a ${robot} gym id, name or mjlab task id (list_gyms robot: ${robot})`);
@@ -163,6 +171,11 @@ export async function buildDuckJob(o, lists = pickLists()) {
       const ed = robotRow(await lists.experimentDesigns(), o.experiment_design, 'experiment design', robot);
       payload.experiment_design_id = String(ed._id);
       if (ed.name) payload.experiment_design_name = ed.name;
+    }
+    if (o.demo) {
+      const demo = resolveRow(await lists.demos(), o.demo, 'demo set');
+      payload.demo_id = String(demo._id);
+      if (demo.tfrecords_path) payload.demo_tfrecords_paths = [String(demo.tfrecords_path)];
     }
     // The form preselects the gym's default warm start; init_from "none" opts out.
     if (o.init_from && String(o.init_from).toLowerCase() !== 'none') {

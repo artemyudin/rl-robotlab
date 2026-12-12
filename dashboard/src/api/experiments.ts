@@ -10,8 +10,8 @@ import { CAR, Context, SUMMARY_PROJECTION, summarize } from './runs';
 export const ACTIVE = ['queued', 'running', 'analyzing', 'cancel_requested', 'apply_requested', 'revert_requested'];
 export const FINAL = ['rejected', 'proposed', 'applied', 'reverted', 'failed', 'cancelled'];
 export const ACTIONS = ['start', 'cancel', 'accept', 'reject', 'revert', 'delete'];
-const CHANGE_KEYS = ['reward_design_id', 'experiment_design_id', 'stage_settings', 'init_checkpoint'];
-const LOWER_IS_BETTER: { [m: string]: boolean } = { fall_rate: true }; // rl_agent/experiments/model.py
+const CHANGE_KEYS = ['reward_design_id', 'experiment_design_id', 'stage_settings', 'init_checkpoint', 'skill_text'];
+const LOWER_IS_BETTER: { [m: string]: boolean } = { fall_rate: true, mean_tokens: true, mean_latency_ms: true }; // rl_agent/experiments/model.py
 const MAX_ARMS = 5;
 const MAX_SEEDS = 10;
 
@@ -30,37 +30,42 @@ export function experimentActions(exp: any): string[] {
   return out;
 }
 
+const SKILL_METRICS = ['pass_rate', 'mean_case_score', 'mean_tokens', 'mean_latency_ms'];
+
 /** Validates a create request against the robot's manifest, gyms and designs; returns the document. */
 export async function validateExperiment(body: any, ctx: Context): Promise<{ doc: any; problems: string[] }> {
   const db = ctx.db();
   const problems: string[] = [];
   const b = body || {};
-  const robot = ctx.robots().find((r) => r.id === b.robot) as any;
-  if (!robot) return { doc: null, problems: [`unknown robot ${JSON.stringify(b.robot)}; use one of ${ctx.robots().map((r) => r.id).join(', ')}`] };
-  const cap = capabilities(robot);
-  if (robot.engine !== 'mjlab_rsl_rl' || !cap.budget_field || !cap.checkpoint_field) {
-    problems.push(`${robot.id} can't run train_eval experiments yet (needs an mjlab robot with a budget and checkpoint field)`);
-  }
   const kind = b.kind || 'design';
-  if (kind !== 'design') problems.push(`kind ${kind} isn't supported yet; only design`);
+  if (kind !== 'design' && kind !== 'skill') problems.push(`kind ${kind} isn't supported yet; use design or skill`);
+  const isSkill = kind === 'skill';
+
+  const robot = isSkill ? { id: String(b.robot || 'assistant'), engine: 'skill_bench' } : ctx.robots().find((r) => r.id === b.robot) as any;
+  if (!robot) return { doc: null, problems: [`unknown robot ${JSON.stringify(b.robot)}; use one of ${ctx.robots().map((r) => r.id).join(', ')}`] };
+  const cap = isSkill ? { budget_field: 'cases', checkpoint_field: null, gate_metrics: SKILL_METRICS, stage_settings: {} } : capabilities(robot);
+  if (!isSkill && ((robot.engine !== 'mjlab_rsl_rl' && robot.engine !== 'tf_agents_unity') || !cap.budget_field || !cap.checkpoint_field)) {
+    problems.push(`${robot.id} can't run train_eval experiments yet (needs an mjlab or roboracer robot with a budget and checkpoint field)`);
+  }
   const title = String(b.title || '').trim();
   if (!title) problems.push('title is required');
   const hypothesis = String(b.hypothesis || '').trim();
   if (!hypothesis) problems.push('hypothesis is required: one sentence, written before running');
 
-  const gymId = String(b.gym_id || b.gym || '');
-  const gym = gymId ? await db.collection('gyms').findOne({ _id: gymId }) : null;
-  if (!gymId) problems.push('gym_id is required (the task every arm trains on)');
-  else if (!gym) problems.push(`gym ${gymId} not found`);
-  else if (owner(gym) !== robot.id) problems.push(`gym ${gymId} belongs to ${owner(gym)}`);
-  else if (gym.archived) problems.push(`gym ${gymId} is archived`);
+  const gymId = String(b.gym_id || b.gym || (isSkill && b.skill ? `skill:${b.skill}` : ''));
+  const gym = !isSkill && gymId ? await db.collection('gyms').findOne(idFilter(gymId)) : null;
+  if (!gymId) problems.push(isSkill ? 'skill or gym_id is required' : 'gym_id is required (the task every arm trains on)');
+  else if (!isSkill && !gym) problems.push(`gym ${gymId} not found`);
+  else if (!isSkill && owner(gym) !== robot.id) problems.push(`gym ${gymId} belongs to ${owner(gym)}`);
+  else if (!isSkill && gym.archived) problems.push(`gym ${gymId} is archived`);
 
   const budget = Number(b.budget);
   if (!Number.isInteger(budget) || budget < 1 || budget > 1000000) {
     problems.push(`budget must be a whole number of ${cap.budget_field || 'training units'} (1 to 1000000)`);
   }
-  const seeds = b.seeds == null ? 3 : Number(b.seeds);
-  if (!Number.isInteger(seeds) || seeds < 2 || seeds > MAX_SEEDS) problems.push(`seeds must be 2 to ${MAX_SEEDS}`);
+  const seeds = b.seeds == null ? (isSkill ? 1 : 3) : Number(b.seeds);
+  const minSeeds = isSkill ? 1 : 2;
+  if (!Number.isInteger(seeds) || seeds < minSeeds || seeds > MAX_SEEDS) problems.push(`seeds must be ${minSeeds} to ${MAX_SEEDS}`);
 
   const metrics: string[] = cap.gate_metrics || [];
   const metricOk = (m: any, where: string) => {
@@ -75,8 +80,13 @@ export async function validateExperiment(body: any, ctx: Context): Promise<{ doc
     for (const k of Object.keys(change)) {
       if (CHANGE_KEYS.indexOf(k) < 0) problems.push(`${where}: unknown change key ${k} (use ${CHANGE_KEYS.join(', ')})`);
     }
+    if (change.skill_text != null) {
+      if (!isSkill) problems.push(`${where}: skill_text is only valid for kind="skill"`);
+      else out.skill_text = String(change.skill_text);
+    }
     for (const [key, coll] of [['reward_design_id', 'reward_designs'], ['experiment_design_id', 'experiment_designs']]) {
       if (!change[key]) continue;
+      if (isSkill) { problems.push(`${where}: ${key} is only valid for kind="design"`); continue; }
       const row = await db.collection(coll).findOne(idFilter(String(change[key])), { projection: { robot: 1, name: 1, archived: 1 } });
       if (!row) problems.push(`${where}: ${key} ${change[key]} not found`);
       else if (owner(row) !== robot.id) problems.push(`${where}: ${key} "${row.name}" belongs to ${owner(row)}`);
@@ -101,7 +111,8 @@ export async function validateExperiment(body: any, ctx: Context): Promise<{ doc
       }
     }
     if (change.init_checkpoint) {
-      if (!/model_\d+\.pt$/.test(String(change.init_checkpoint))) problems.push(`${where}: init_checkpoint must be a model_<N>.pt checkpoint`);
+      if (robot.engine !== 'mjlab_rsl_rl') problems.push(`${where}: init_checkpoint is only supported for mjlab robots`);
+      else if (!/model_\d+\.pt$/.test(String(change.init_checkpoint))) problems.push(`${where}: init_checkpoint must be a model_<N>.pt checkpoint`);
       else out.init_checkpoint = String(change.init_checkpoint);
     }
     return out;
@@ -151,24 +162,40 @@ export async function validateExperiment(body: any, ctx: Context): Promise<{ doc
     if (!num(f) || f < 0 || f > 1) problems.push('plan.eval.fallen_probability must be between 0 and 1');
     evalOpts.fallen_probability = f;
   }
+  if (p.eval && p.eval.num_trials != null) {
+    const nt = Number(p.eval.num_trials);
+    if (!Number.isInteger(nt) || nt < 1 || nt > 50) problems.push('plan.eval.num_trials must be a whole number (1 to 50)');
+    evalOpts.num_trials = nt;
+  }
+  const planDoc: any = {
+    primary_metric: p.primary_metric, direction, min_effect: minEffect, auto_threshold: auto, alpha,
+    guardrails, eval: evalOpts, evaluator: isSkill ? 'skill_bench' : 'train_eval',
+  };
+  if (p.course_type) planDoc.course_type = String(p.course_type);
+  if (p.demo_id) planDoc.demo_id = String(p.demo_id);
   const by = (b.origin && b.origin.by) || 'user';
   if (['user', 'assistant', 'madscientist'].indexOf(by) < 0) problems.push('origin.by must be user, assistant or madscientist');
 
+  const preStatus = isSkill && b.results && ['proposed', 'applied', 'rejected'].indexOf(b.status) >= 0 ? b.status : null;
   const now = new Date();
-  return {
-    problems,
-    doc: {
-      title: title.slice(0, 200), robot: robot.id, kind, hypothesis: hypothesis.slice(0, 2000),
-      gym_id: gymId, budget, seeds,
-      control: all[0], arms: all.slice(1),
-      plan: { primary_metric: p.primary_metric, direction, min_effect: minEffect, auto_threshold: auto, alpha,
-        guardrails, eval: evalOpts, evaluator: 'train_eval' },
-      status: b.start === false ? 'draft' : 'queued',
-      jobs: [], results: null, decision: null, apply: null, error: null,
-      origin: { ...(b.origin || {}), by },
-      created_at: now, updated_at: now,
-    },
+  const doc: any = {
+    title: title.slice(0, 200), robot: robot.id, kind, hypothesis: hypothesis.slice(0, 2000),
+    gym_id: gymId, budget, seeds,
+    control: all[0], arms: all.slice(1),
+    plan: planDoc,
+    status: preStatus || (b.start === false ? 'draft' : 'queued'),
+    jobs: [], results: preStatus ? b.results : null,
+    decision: preStatus ? (b.decision || null) : null,
+    apply: preStatus === 'applied' ? (b.apply || { by, arm: (b.decision || {}).arm ?? 1, actions: [], revert: [], applied_at: now }) : null,
+    error: null,
+    origin: { ...(b.origin || {}), by },
+    created_at: now, updated_at: now,
   };
+  if (preStatus) {
+    doc.started_at = now;
+    doc.ended_at = now;
+  }
+  return { problems, doc };
 }
 
 function brief(e: any) {
@@ -223,7 +250,7 @@ export function mountExperiments(api: express.Router, ctx: Context, db: () => an
       : [];
     const byId: any = {};
     rows.forEach((j: any) => { byId[String(j._id)] = j; });
-    const gym = e.gym_id ? await db().collection('gyms').findOne({ _id: e.gym_id }, {
+    const gym = e.gym_id ? await db().collection('gyms').findOne(idFilter(String(e.gym_id)), {
       projection: { name: 1, task_id: 1, default_reward_design_id: 1, default_experiment_design_id: 1,
         default_stage_settings: 1, default_init_checkpoint: 1, defaults_from: 1 } }) : null;
     return {
@@ -270,7 +297,15 @@ export function mountExperiments(api: express.Router, ctx: Context, db: () => an
       const arms = 1 + (e.arms || []).length;
       const arm = req.body && req.body.arm != null ? Number(req.body.arm) : (e.decision || {}).arm;
       if (!Number.isInteger(arm) || arm < 1 || arm >= arms) throw new HttpError(400, `arm must be 1 to ${arms - 1}`);
-      set = { status: 'apply_requested', decision: { ...(e.decision || {}), arm, user_reason: reason || null } };
+      if (e.kind === 'skill') {
+        set = {
+          status: 'applied', ended_at: e.ended_at || now,
+          decision: { ...(e.decision || {}), verdict: 'applied', arm, decided_by: 'user', user_reason: reason || null, at: now },
+          apply: { by: 'user', arm, actions: [], revert: [], applied_at: now },
+        };
+      } else {
+        set = { status: 'apply_requested', decision: { ...(e.decision || {}), arm, user_reason: reason || null } };
+      }
     } else if (action === 'reject') {
       set = { status: 'rejected', ended_at: now, decision: { ...(e.decision || {}), verdict: 'rejected', decided_by: 'user',
         reason: reason || 'rejected by user', proposed_reason: (e.decision || {}).reason || null, at: now } };

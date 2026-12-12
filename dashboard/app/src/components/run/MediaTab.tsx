@@ -11,7 +11,9 @@ export function useRunMedia(run: Run) {
   return useQuery({
     queryKey: keys.media(run.id),
     queryFn: () => api.media(run.id),
-    refetchInterval: isLive(run) ? 60_000 : false,
+    // mjlab clips land one-by-one while the job is still IN_PROGRESS (post-train
+    // render); poll often enough that the Media tab fills in incrementally.
+    refetchInterval: isLive(run) ? 5_000 : false,
   });
 }
 

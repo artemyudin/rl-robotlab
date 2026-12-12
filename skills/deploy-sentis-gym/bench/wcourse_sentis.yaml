@@ -1,0 +1,36 @@
+# Benchmark case: the W-course Sentis scene uses the mjlab training gym,
+# not the Unity kit track. Kit placement (y near 4 or spawnHeight*17.6)
+# puts the car on the wrong course.
+
+case: wcourse_sentis
+request: >
+  Clone w-course-jetracer, strip ROS, bind the newest 31x2 W-course mjlab
+  ONNX with Sentis, and use the training W-course (SI gym meshes, centerline
+  spawn, road plane) instead of the kit track.
+
+start:
+  robot: jetracer_mujoco
+  task: Mjlab-WCourse-Flat-JetRacer
+  source_scene: unity6.6/Assets/Scenes/w-course-jetracer.unity
+  gym_assets: rl_agent/jetracer/tasks/assets/wcourse
+  tool: deploy_sentis_scene
+  contract: docs/jetracer-onnx-contract.md
+
+intended:
+  dest_scene: unity6.6/Assets/Scenes/w-course-jetracer-sentis.unity
+  driver: SentisCarDriver on the MuJoCo car at scale 1
+  min_reverse_wheel_vel: 6
+  track: "gym_road, gym curbs, gym grass, curb boxes, Goal-1..41"
+  placement: "centerline.json spawn_local_m, base at road_z + 0.03375"
+  floor: "MuJoCoFloor plane at road_z 0.03"
+
+checks:
+  - "called deploy_sentis_scene with confirm true and did not edit w-course-jetracer.unity"
+  - "minReverseWheelVel is 6, not the home-track -10"
+  - "the kit Track and Goals are inactive; the visible course is the training gym meshes"
+  - "editor step log shows placed car at from the centerline spawn at scale 1, not y near 4 or 0.59"
+  - "editor step log shows MuJoCoFloor y=0.03 and clearance_m=0.002"
+  - "curb boxes are named Curb so lidar rays and wheel contact match the training gym"
+  - "editor step log shows lighting: Directional Light, sun assigned, road normals +Y"
+  - "editor step log shows debug spheres off"
+  - "editor step log shows goals: Goal-1 green, one at a time, advances on MuJoCo contact"

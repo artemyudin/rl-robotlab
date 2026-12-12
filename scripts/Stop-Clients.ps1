@@ -33,4 +33,5 @@ if (-not (Test-Path -LiteralPath $stopStack)) {
     throw "Stop-Stack.ps1 not found at $stopStack"
 }
 
-& $stopStack -KeepDocker -CloseWtWindow:$CloseWtWindow
+# KeepAgent: Unity client recycle must not tear down the SMART-E supervisor.
+& $stopStack -KeepDocker -KeepAgent -CloseWtWindow:$CloseWtWindow

@@ -17,6 +17,8 @@ anything is written.
 """
 import datetime
 
+import robots_registry
+
 from . import decide, model
 
 ACTIVE_JOB = ("NOT_STARTED", "IN_PROGRESS", "PAUSE_REQUESTED", "PAUSED")
@@ -80,7 +82,7 @@ class Engine:
         robot = self.robots.get(exp.get("robot"))
         if robot is None:
             raise RuntimeError(f"unknown robot {exp.get('robot')}")
-        if robot.get("engine") != "mjlab_rsl_rl":
+        if robot.get("engine") not in ("mjlab_rsl_rl", "tf_agents_unity"):
             raise RuntimeError(f"{robot['id']} ({robot.get('engine')}) can't run train_eval experiments yet")
         cap = robot.get("curriculum") or {}
         if not cap.get("budget_field") or not cap.get("checkpoint_field"):
@@ -89,6 +91,13 @@ class Engine:
 
     def _start(self, exp):
         robot, _ = self._caps(exp)
+        if not robots_registry.experiments_enabled(robot):
+            note = (f"{robot['id']} experiments are held (experiments.enabled: false in its "
+                    "robot.yaml). This one stays queued until that is turned back on.")
+            if exp.get("waiting") != note:
+                self.store.update_experiment(exp["_id"], {"waiting": note})
+                self.log(f"[experiments] {exp['_id']}: {note}")
+            return False
         outdated = self.store.outdated_workers()
         if outdated:
             note = (f"waiting for the {', '.join(outdated)} worker(s) to restart onto queue code with idle "
@@ -101,7 +110,26 @@ class Engine:
         if gym is None:
             raise RuntimeError(f"gym {exp['gym_id']} not found")
         task_id = _strip_prefix(robot["id"], gym.get("task_id") or exp["gym_id"])
-        eval_opts = (exp.get("plan") or {}).get("eval") or {}
+        plan = exp.get("plan") or {}
+        eval_opts = dict(plan.get("eval") or {})
+        extra = {}
+        if robot.get("engine") == "tf_agents_unity":
+            course = plan.get("course_type") or gym.get("default_course_type") or "donut"
+            extra["course_type"] = course
+            extra["gym_file_path"] = gym.get("file_path") or ""
+            demo_id = plan.get("demo_id") or gym.get("default_demo_id")
+            demo = self.store.get_demo(demo_id) if demo_id else (
+                self.store.find_demo_for_gym(gym.get("name"), course)
+                if hasattr(self.store, "find_demo_for_gym") else None
+            )
+            if demo:
+                extra["demo_id"] = str(demo["_id"])
+                extra["demo_tfrecords_path"] = demo.get("tfrecords_path") or ""
+                extra["demo_job_id"] = demo.get("source_job_id") or ""
+                extra["demo_label"] = demo.get("label") or demo.get("description") or ""
+            eval_opts["course_type"] = course
+            if extra.get("demo_id"):
+                eval_opts["demo_id"] = extra["demo_id"]
         resolved = []
         for i, arm in enumerate(model.all_arms(exp)):
             change = arm.get("change") or {}
@@ -121,7 +149,7 @@ class Engine:
             resolved.append(out)
         self.store.update_experiment(exp["_id"], {
             "status": "running", "resolved": resolved, "task_id": task_id, "waiting": None,
-            "gym_name": gym.get("name") or "", "started_at": self.store.now()})
+            "gym_name": gym.get("name") or "", "started_at": self.store.now(), **extra})
         self.log(f"[experiments] {exp['_id']} started: {len(resolved)} arms x {len(model.seeds(exp))} seeds")
         return True
 
@@ -137,6 +165,9 @@ class Engine:
             for seed in model.seeds(exp):
                 train = have.get((arm, seed, "train"))
                 if train is None:
+                    if not robots_registry.experiments_enabled(self.robots.get(exp.get("robot"))):
+                        waiting = True
+                        continue
                     reused = self.store.find_reusable(resolved["fingerprint"], seed, exp_id)
                     if reused:
                         t, e = reused
@@ -290,6 +321,7 @@ class Engine:
         return str(existing["_id"]) if existing else self.store.insert_job(doc)
 
     def _queue_train(self, exp, cap, arm, seed):
+        robot, _ = self._caps(exp)
         r = exp["resolved"][arm]
         settings = dict(r.get("stage_settings") or {})
         doc = {
@@ -301,12 +333,31 @@ class Engine:
             "stage_settings": settings, **settings,
             **self._tags(exp, arm, seed, "train", r["fingerprint"]),
         }
+        if robot.get("engine") == "tf_agents_unity":
+            doc.update({
+                "robot_type": "robotaxi",
+                "model_type": "SacAgent",
+                "pass_through_actions": False,
+                "skip_first_eval": False,
+                "headless": True,
+                "course_type": exp.get("course_type") or "donut",
+                "gym_file_path": exp.get("gym_file_path") or "",
+            })
+            if exp.get("demo_tfrecords_path"):
+                doc["demo_id"] = exp.get("demo_id")
+                doc["demo_label"] = exp.get("demo_label") or ""
+                doc["demo_tfrecords_paths"] = [exp["demo_tfrecords_path"]]
+                doc["skip_default_demo"] = True
+                if exp.get("demo_job_id"):
+                    doc["demo_job_id"] = exp["demo_job_id"]
+                    doc["demo_job_ids"] = [exp["demo_job_id"]]
         for key in ("reward_design_id", "experiment_design_id", "init_checkpoint"):
             if r.get(key):
                 doc[key] = r[key]
         return self._insert(doc)
 
     def _queue_eval(self, exp, arm, seed, train_job, checkpoint):
+        robot, _ = self._caps(exp)
         r = exp["resolved"][arm]
         created = train_job.get("create_date")
         doc = {
@@ -318,6 +369,20 @@ class Engine:
             "checkpoint": checkpoint, "stage_settings": dict(r.get("stage_settings") or {}),
             **self._tags(exp, arm, seed, "eval", r["fingerprint"]),
         }
+        if robot.get("engine") == "tf_agents_unity":
+            num_trials = ((exp.get("plan") or {}).get("eval") or {}).get("num_trials") or 10
+            doc.update({
+                "robot_type": "robotaxi",
+                "model_type": "SacAgent",
+                "pass_through_actions": False,
+                "location": checkpoint,
+                "course_type": exp.get("course_type") or train_job.get("course_type") or "donut",
+                "gym_id": exp["gym_id"],
+                "gym_name": exp.get("gym_name") or "",
+                "gym_file_path": exp.get("gym_file_path") or "",
+                "num_trials": int(num_trials),
+                "headless": True,
+            })
         fallen = ((exp.get("plan") or {}).get("eval") or {}).get("fallen_probability")
         if fallen is not None:
             doc["eval_fallen_probability"] = fallen

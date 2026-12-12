@@ -1,13 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import {
-  Activity, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
+  Activity, Archive, Brain, Check, ChevronRight, CircleAlert, CircleDashed, CircleDot, FileCode, Hand, History, ListTodo, Maximize2, Minimize2,
   Pencil, Plus, Search, Settings, Sparkles, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   AGENT_URL, saveAgentSettings, useAgentChat, useAgentModels, useAgentSessions, useAgentSettings, useAgentStatus,
-  type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
+  type ChatFork, type ChatItem, type ChatPrefs, type ImageAttachment, type Todo,
 } from '../../lib/agent';
 import { useSelectedRobot } from '../../lib/robots';
 import { cn } from '../../lib/utils';
@@ -17,6 +17,11 @@ import { CopyBlock, CopyButton, DiffLines, FileLink, GrepLines, looksLikeDiff, O
 import { Composer, mentionedFiles, type Command } from './Composer';
 import { FileViewer } from './FileViewer';
 import { Markdown } from './Markdown';
+
+/** Messages the bridge stores. Job chips, errors and status lines are only on this page, so a fork ignores them. */
+function inTranscript(it: ChatItem): boolean {
+  return it.kind === 'user' || it.kind === 'text' || it.kind === 'thinking' || it.kind === 'tool' || it.kind === 'summary';
+}
 
 const PREFS_KEY = 'agentPrefs';
 const WIDE_KEY = 'agentWide';
@@ -143,7 +148,13 @@ function ToolCard({ item, onDecide }: { item: Extract<ChatItem, { kind: 'tool' }
   );
 }
 
-function UserBubble({ item, canEdit, onResend }: { item: Extract<ChatItem, { kind: 'user' }>; canEdit: boolean; onResend: (text: string) => void }) {
+function UserBubble({ item, canEdit, canFork, onResend, onFork }: {
+  item: Extract<ChatItem, { kind: 'user' }>;
+  canEdit: boolean;
+  canFork: boolean;
+  onResend: (text: string) => void;
+  onFork: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.text);
   if (editing) {
@@ -190,6 +201,64 @@ function UserBubble({ item, canEdit, onResend }: { item: Extract<ChatItem, { kin
           </button>
         )}
       </div>
+      {canFork && (
+        <div className="mt-0.5 hidden justify-end group-hover:flex">
+          <button type="button" title="Split this chat at this message" onClick={onFork} className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground">
+            Fork here
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ForkDialog({ text, canAbove, canBelow, busy, error, onClose, onPick }: {
+  text: string;
+  canAbove: boolean;
+  canBelow: boolean;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onPick: (keep: 'above' | 'below') => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
+      <div role="dialog" aria-label="Fork chat" onMouseDown={(e) => e.stopPropagation()} className="w-full max-w-md space-y-3 rounded-xl border bg-card p-5 shadow-xl">
+        <div>
+          <p className="font-semibold">Fork this chat</p>
+          <p className="text-sm text-muted-foreground">This message stays in the chat. The side you don't keep is saved as its own archived chat.</p>
+        </div>
+        <p className="line-clamp-3 whitespace-pre-wrap rounded-lg bg-muted px-2.5 py-1.5 text-xs">{text}</p>
+        <div className="space-y-2">
+          <Button className="h-auto w-full whitespace-normal py-2" disabled={!canAbove || busy} onClick={() => onPick('above')}>
+            Keep this message and everything above
+          </Button>
+          <p className="text-[11px] text-muted-foreground">{canAbove ? 'Everything below it is archived.' : 'Nothing below this message.'}</p>
+          <Button className="h-auto w-full whitespace-normal py-2" disabled={!canBelow || busy} onClick={() => onPick('below')}>
+            Keep this message and everything below
+          </Button>
+          <p className="text-[11px] text-muted-foreground">{canBelow ? 'Everything above it is archived.' : 'Nothing above this message.'}</p>
+        </div>
+        {error && <p className="text-sm text-rose-600">{error}</p>}
+        <div className="flex justify-end">
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ForkNotes({ side, forks, onOpen }: { side: 'above' | 'below'; forks: ChatFork[]; onOpen: (id: string) => void }) {
+  const rows = forks.filter((f) => f.holds === side);
+  if (!rows.length) return null;
+  const earlier = side === 'above';
+  return (
+    <div className="space-y-1">
+      {rows.map((f) => (
+        <button key={f.id} type="button" onClick={() => onOpen(f.id)} className="block w-full cursor-pointer rounded-lg border border-dashed px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground">
+          {earlier ? 'Earlier' : 'Later'} messages archived as <span className="text-foreground">{f.title}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -328,6 +397,36 @@ function HistoryList({ activeId, onOpen, onRemove, onRename }: {
   const [editing, setEditing] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const shown = (sessions.data ?? []).filter((s) => s.title.toLowerCase().includes(q.toLowerCase()));
+  const live = shown.filter((s) => !s.archived);
+  const archived = shown.filter((s) => s.archived);
+  const row = (s: (typeof shown)[number]) => (
+    <div key={s.id} className={cn('group/row flex items-center gap-2 px-3 py-1.5 hover:bg-muted', s.id === activeId && 'bg-muted')}>
+      {editing === s.id ? (
+        <input
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => setEditing(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && title.trim()) { onRename(s.id, title.trim()); setEditing(null); }
+            if (e.key === 'Escape') setEditing(null);
+          }}
+          className="min-w-0 flex-1 rounded border bg-background px-1.5 py-0.5 text-sm focus:outline-none"
+        />
+      ) : (
+        <button className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => onOpen(s.id)}>
+          <p className="truncate text-sm">{s.title}</p>
+          <p className="text-[11px] text-muted-foreground">{new Date(s.updated).toLocaleString()}</p>
+        </button>
+      )}
+      <button title="Rename chat" onClick={() => { setEditing(s.id); setTitle(s.title); }} className="cursor-pointer text-muted-foreground opacity-0 hover:text-foreground group-hover/row:opacity-100">
+        <Pencil className="h-3.5 w-3.5" />
+      </button>
+      <button title="Delete chat" onClick={() => onRemove(s.id)} className="cursor-pointer text-muted-foreground opacity-0 hover:text-foreground group-hover/row:opacity-100">
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
   return (
     <div className="border-b">
       <div className="flex items-center gap-2 border-b px-3 py-1.5">
@@ -337,34 +436,15 @@ function HistoryList({ activeId, onOpen, onRemove, onRename }: {
       <div className="max-h-72 overflow-y-auto">
         {sessions.isLoading && <p className="p-3 text-xs text-muted-foreground">Loading…</p>}
         {sessions.data && !shown.length && <p className="p-3 text-xs text-muted-foreground">{q ? 'No chats match.' : 'No past chats yet.'}</p>}
-        {shown.map((s) => (
-          <div key={s.id} className={cn('group flex items-center gap-2 px-3 py-1.5 hover:bg-muted', s.id === activeId && 'bg-muted')}>
-            {editing === s.id ? (
-              <input
-                autoFocus
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                onBlur={() => setEditing(null)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && title.trim()) { onRename(s.id, title.trim()); setEditing(null); }
-                  if (e.key === 'Escape') setEditing(null);
-                }}
-                className="min-w-0 flex-1 rounded border bg-background px-1.5 py-0.5 text-sm focus:outline-none"
-              />
-            ) : (
-              <button className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => onOpen(s.id)}>
-                <p className="truncate text-sm">{s.title}</p>
-                <p className="text-[11px] text-muted-foreground">{new Date(s.updated).toLocaleString()}</p>
-              </button>
-            )}
-            <button title="Rename chat" onClick={() => { setEditing(s.id); setTitle(s.title); }} className="cursor-pointer text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100">
-              <Pencil className="h-3.5 w-3.5" />
-            </button>
-            <button title="Delete chat" onClick={() => onRemove(s.id)} className="cursor-pointer text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100">
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ))}
+        {live.map(row)}
+        {archived.length > 0 && (
+          <>
+            <p className="sticky top-0 z-10 flex items-center gap-1.5 border-t bg-background px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+              <Archive className="h-3 w-3" /> Archived
+            </p>
+            {archived.map(row)}
+          </>
+        )}
       </div>
     </div>
   );
@@ -375,9 +455,9 @@ function Offline({ error }: { error?: string }) {
     <div className="space-y-2 rounded-lg border border-dashed p-4 text-sm">
       <p className="font-medium">SMART-E isn't running</p>
       <p className="text-muted-foreground">
-        It runs on this computer, next to the dashboard. Start it from the repo with:
+        It runs on this computer, next to the dashboard. Start-Stack starts it automatically; or from the repo:
       </p>
-      <CopyBlock text={'cd agent\nnpm start'} />
+      <CopyBlock text={'.\\scripts\\Start-Agent.ps1'} />
       <p className="text-xs text-muted-foreground">Looking for it at {AGENT_URL}{error ? ` (${error})` : ''}.</p>
     </div>
   );
@@ -404,6 +484,9 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
   // Sent now, waiting for the assistant's next step to pick them up.
   const [sendingNow, setSendingNow] = useState<{ text: string; after: number }[]>([]);
   const [viewing, setViewing] = useState<FileTarget | null>(null);
+  const [forkAt, setForkAt] = useState<{ turn: number; text: string; canAbove: boolean; canBelow: boolean } | null>(null);
+  const [forking, setForking] = useState(false);
+  const [forkError, setForkError] = useState<string | null>(null);
   const chat = useAgentChat((unsent) => {
     setSendingNow((xs) => xs.filter((x) => !unsent.some((m) => m.text === x.text)));
     setQueue((q) => [...unsent, ...q]);
@@ -462,6 +545,24 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
 
   const update = (patch: Partial<ChatPrefs>) => setPrefs((p) => ({ ...p, ...patch }));
   const newChat = () => { chat.open(null); setShowHistory(false); setQueue([]); };
+  const openChat = (id: string) => { chat.open(id); setShowHistory(false); setQueue([]); };
+  const pickFork = async (keep: 'above' | 'below') => {
+    if (!forkAt) return;
+    setForking(true);
+    setForkError(null);
+    try {
+      await chat.fork(forkAt.turn, keep);
+      setForkAt(null);
+      toast('success', keep === 'above'
+        ? 'Archived the later messages. Find them under Past chats, in Archived.'
+        : 'Archived the earlier messages. Find them under Past chats, in Archived.');
+    } catch (e) {
+      setForkError((e as Error).message);
+    } finally {
+      setForking(false);
+    }
+  };
+  useEffect(() => { setForkAt(null); setForkError(null); }, [chat.sessionId]);
   const commands: Command[] = [
     { name: '/new', hint: 'Start a new chat', run: newChat },
     { name: '/compact', hint: 'Summarise this chat to free up context', run: chat.compact },
@@ -475,6 +576,15 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
 
   const lastIndex = chat.items.length - 1;
   const lastItem = chat.items[lastIndex];
+  // ```choices cards: the reply that followed a message, and which message is still an open question.
+  const replyAfter = (i: number): string | null => {
+    for (let j = i + 1; j < chat.items.length; j++) {
+      const it = chat.items[j];
+      if (it.kind === 'user') return it.text;
+    }
+    return null;
+  };
+  const lastTextIndex = chat.items.reduce((acc, it, j) => (it.kind === 'text' ? j : acc), -1);
   const waitingApproval = chat.busy && chat.items.some(
     (it) => it.kind === 'tool' && it.approval === 'pending' && !it.result,
   );
@@ -543,12 +653,23 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
       {showHistory && (
         <HistoryList
           activeId={chat.sessionId}
-          onOpen={(id) => { chat.open(id); setShowHistory(false); setQueue([]); }}
+          onOpen={openChat}
           onRemove={chat.remove}
           onRename={chat.rename}
         />
       )}
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+      {forkAt && (
+        <ForkDialog
+          text={forkAt.text}
+          canAbove={forkAt.canAbove}
+          canBelow={forkAt.canBelow}
+          busy={forking || chat.busy}
+          error={forkError}
+          onClose={() => { if (!forking) setForkAt(null); }}
+          onPick={pickFork}
+        />
+      )}
       {viewing && <FileViewer target={viewing} onClose={() => setViewing(null)} />}
 
       <OpenFileContext.Provider value={setViewing}>
@@ -569,12 +690,45 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
               </div>
             </div>
           )}
+          {chat.archived && (
+            <div className="rounded-lg border border-dashed px-2.5 py-1.5 text-xs text-muted-foreground">
+              <p>This is the archived {chat.holds === 'above' ? 'earlier' : 'later'} part{chat.sourceTitle ? ` of "${chat.sourceTitle}"` : ''}.</p>
+              {chat.forkedFrom && (
+                <button type="button" onClick={() => openChat(chat.forkedFrom!)} className="mt-1 cursor-pointer text-foreground underline">
+                  Open the chat it was split from
+                </button>
+              )}
+            </div>
+          )}
+          <ForkNotes side="above" forks={chat.forks} onOpen={openChat} />
           {chat.items.map((it, i) =>
             it.kind === 'user' ? (
-              <UserBubble key={`u${i}-${it.text.length}`} item={it} canEdit={!chat.busy} onResend={(text) => send(text, [], it.turn)} />
+              <UserBubble
+                key={`u${i}-${it.text.length}`}
+                item={it}
+                canEdit={!chat.busy}
+                canFork={!chat.busy && (chat.items.slice(0, i).some(inTranscript) || chat.items.slice(i + 1).some(inTranscript))}
+                onResend={(text) => send(text, [], it.turn)}
+                onFork={() => {
+                  setForkError(null);
+                  setForkAt({
+                    turn: it.turn,
+                    text: it.text,
+                    canAbove: chat.items.slice(i + 1).some(inTranscript),
+                    canBelow: chat.items.slice(0, i).some(inTranscript),
+                  });
+                }}
+              />
             ) : it.kind === 'text' ? (
               <div key={i} className="group relative">
-                <Markdown text={it.text} />
+                <Markdown
+                  text={it.text}
+                  choices={(() => {
+                    const answered = replyAfter(i);
+                    const open = !chat.busy && i === lastTextIndex && answered == null;
+                    return { answered, onChoose: open ? (answer: string) => submit(answer, []) : undefined };
+                  })()}
+                />
                 {!(chat.busy && i === lastIndex) && <CopyButton text={it.text} className="absolute -bottom-1 right-0 hidden group-hover:block" />}
               </div>
             ) : it.kind === 'thinking' ? (
@@ -599,6 +753,7 @@ export function AgentPanel({ hidden, onClose }: { hidden: boolean; onClose: () =
               </p>
             ),
           )}
+          <ForkNotes side="below" forks={chat.forks} onOpen={openChat} />
           {showWorkingFooter && (
             <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
               <Spinner className="h-3.5 w-3.5 shrink-0 border-primary/30 border-t-primary" />

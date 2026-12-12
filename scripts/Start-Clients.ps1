@@ -21,7 +21,10 @@
     For a full stack restart, use Restart-Stack.ps1 instead.
 
 .PARAMETER N
-    Number of Unity clients to launch. Default 2.
+    Number of Unity clients to launch. Default 1. Dual clients on a
+    32 GB host roughly double MuJoCo private-memory commit charge and
+    have repeatedly tripped Event 2004; pass -N 2 only when you have
+    headroom and the recycle limits in RunClientWrapper.ps1.
 
 .PARAMETER StaggerSeconds
     Seconds between supervisor spawns. Default 15. See RunNClients.ps1
@@ -29,6 +32,15 @@
 
 .PARAMETER Popup
     Use Unity's -popupwindow flag for compact tile mode.
+
+.PARAMETER Headless
+    Launch clients with -batchmode (no windows, still GPU-rendered).
+    Default $true for training stability; pass -Headless:$false for
+    windowed debugging.
+
+.PARAMETER MaxPrivateMemoryGB
+.PARAMETER MaxAgeHours
+    Forwarded to each RunClientWrapper.ps1 (memory/age recycle).
 
 .PARAMETER GridCols
 .PARAMETER GridRows
@@ -56,23 +68,26 @@
 
 .EXAMPLE
     .\scripts\Start-Clients.ps1
-        # 4 Unity clients in a 2x2 grid, supervisors as wt tabs minimized.
+        # 1 headless Unity client, supervisor as a wt tab minimized.
         # Cleans up any pre-existing supervisors / Unity first.
 
 .EXAMPLE
-    .\scripts\Start-Clients.ps1 -N 2 -GridCols 2 -GridRows 1
-        # 2 clients side-by-side
+    .\scripts\Start-Clients.ps1 -N 2 -Headless:$false -GridCols 2 -GridRows 1
+        # 2 windowed clients side-by-side
 
 .EXAMPLE
     .\scripts\Start-Clients.ps1 -Append
-        # Spawn 4 more on top of whatever is already running. Power-user
+        # Spawn more on top of whatever is already running. Power-user
         # mode; almost never what you want.
 #>
 [CmdletBinding()]
 param(
-    [int]$N = 2,
+    [int]$N = 1,
     [double]$StaggerSeconds = 15,
     [switch]$Popup,
+    [bool]$Headless = $true,
+    [double]$MaxPrivateMemoryGB = 12,
+    [double]$MaxAgeHours = 6,
     [int]$GridCols = -1,
     [int]$GridRows = -1,
     [bool]$Minimized = $true,
@@ -102,10 +117,13 @@ if (-not (Test-Path -LiteralPath $runNClients)) {
 }
 
 $invokeArgs = @{
-    N                  = $N
-    StaggerSeconds     = $StaggerSeconds
-    Minimized          = $Minimized
-    UseWindowsTerminal = $UseWindowsTerminal
+    N                    = $N
+    StaggerSeconds       = $StaggerSeconds
+    Minimized            = $Minimized
+    UseWindowsTerminal   = $UseWindowsTerminal
+    Headless             = $Headless
+    MaxPrivateMemoryGB   = $MaxPrivateMemoryGB
+    MaxAgeHours          = $MaxAgeHours
 }
 if ($Popup)          { $invokeArgs.Popup    = $true }
 if ($GridCols -ge 0) { $invokeArgs.GridCols = $GridCols }

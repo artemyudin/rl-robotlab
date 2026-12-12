@@ -332,7 +332,10 @@ public class FlyBrainViz : MonoBehaviour
 
     private float _lastActivityTime = -999f;
     private bool _subscribed;
-    private bool _vizEnabled = true;
+    // Off by default: the overlay (and its Update path) must be opted in with
+    // B. Leaving it on for training kept mesh/activity work warm and logged
+    // ~120 fps "view=hidden" even when nothing was drawn.
+    private bool _vizEnabled = false;
     private int _lastSpikes;
     private float _spin;
 
@@ -494,9 +497,6 @@ public class FlyBrainViz : MonoBehaviour
 
     void Update()
     {
-        LogFrameTimes();
-        if (!_subscribed) TrySubscribe();
-
         var kb = Keyboard.current;
         if (kb != null && kb.bKey.wasPressedThisFrame)
         {
@@ -504,6 +504,17 @@ public class FlyBrainViz : MonoBehaviour
             SetVisible(false);
             Debug.Log($"[FlyBrainViz] overlay {(_vizEnabled ? "ON" : "OFF")}");
         }
+        // Cheap path when the overlay is off: no frame-time log, no ROS
+        // subscribe, no mesh/activity work (B re-enables).
+        if (!_vizEnabled)
+        {
+            CancelDrag();
+            return;
+        }
+
+        LogFrameTimes();
+        if (!_subscribed) TrySubscribe();
+
         if (kb != null && kb.nKey.wasPressedThisFrame)
         {
             viewMode = viewMode == FlyViewMode.Connectome ? FlyViewMode.FlyAnatomy
@@ -515,7 +526,7 @@ public class FlyBrainViz : MonoBehaviour
         // The P car-camera view is the CSI frame the policy would see, so the
         // brain stands aside for it without touching the B setting - P again
         // brings the overlay back exactly as it was.
-        if (!_vizEnabled || CameraViewSwitcher.CarCameraOn)
+        if (CameraViewSwitcher.CarCameraOn)
         {
             SetVisible(false);
             lock (_lock) { _pendingActivity = null; }

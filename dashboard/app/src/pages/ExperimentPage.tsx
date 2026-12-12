@@ -2,11 +2,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { ChevronLeft } from 'lucide-react';
+import { useState } from 'react';
 import {
   changeText, EffectChart, ExperimentActions, ExperimentStatusBadge,
 } from '../components/lab/Experiments';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/RunBits';
-import { Badge, Card, CardHeader, Empty, Spinner } from '../components/ui';
+import { Badge, Button, Card, CardHeader, Empty, Spinner } from '../components/ui';
 import { experimentsApi, keys, type ExperimentDetail } from '../lib/api';
 import { cn, formatNumber, shortId, timeAgo } from '../lib/utils';
 
@@ -83,9 +85,23 @@ function Verdict({ e }: { e: ExperimentDetail }) {
 
 function Plan({ e }: { e: ExperimentDetail }) {
   const p = e.plan;
+  const skillName = e.kind === 'skill' && e.gym_id?.startsWith('skill:') ? e.gym_id.slice('skill:'.length) : null;
   const rows: [string, React.ReactNode][] = [
-    ['Robot · task', <>{e.robot} · <span className="font-mono">{e.gym_id}</span></>],
-    ['Budget', `${formatNumber(e.budget ?? 0, 0)} iterations × ${e.seeds} seeds per arm`],
+    ['Robot · task', (
+      <>
+        {e.robot} ·{' '}
+        {skillName ? (
+          <Link to="/lab" search={{ tab: 'skills', skill: skillName }} className="font-mono text-primary hover:underline">
+            {e.gym_id}
+          </Link>
+        ) : (
+          <span className="font-mono">{e.gym_id}</span>
+        )}
+      </>
+    )],
+    ['Budget', e.kind === 'skill'
+      ? `${formatNumber(e.budget ?? 0, 0)} bench case(s) × ${e.seeds} trial(s) per arm`
+      : `${formatNumber(e.budget ?? 0, 0)} iterations × ${e.seeds} seeds per arm`],
     ['Primary metric', p ? <span className="font-mono">{p.primary_metric} ({p.direction ?? e.results?.direction ?? 'higher'} is better)</span> : '—'],
     ['Minimum effect', p ? fmt(p.min_effect) : '—'],
     ['Auto-apply', p?.auto_threshold != null ? `when the interval's lower end ≥ ${fmt(p.auto_threshold)}` : 'never; always proposed'],
@@ -135,6 +151,7 @@ function EffectsTable({ e }: { e: ExperimentDetail }) {
 function Arms({ e }: { e: ExperimentDetail }) {
   const perArm = e.results?.per_arm ?? [];
   const arms = [e.control, ...e.arm_changes];
+  const [viewText, setViewText] = useState<{ label: string; text: string } | null>(null);
   return (
     <Card className="overflow-hidden">
       <CardHeader title="Arms" description={`${e.plan?.primary_metric ?? 'metric'} per arm from each seed's evaluation. Arm 0 is the control.`} />
@@ -157,7 +174,15 @@ function Arms({ e }: { e: ExperimentDetail }) {
                     {e.decision?.arm === i && e.decision.verdict !== 'rejected' && <Badge tone="green" className="ml-1">winner</Badge>}
                   </td>
                   <td className="px-3 py-2 text-xs">
-                    {changeText(a.change)}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{changeText(a.change)}</span>
+                      {a.change?.skill_text && (
+                        <Button size="sm" variant="ghost" className="h-6 px-2 text-xs"
+                          onClick={() => setViewText({ label: a.label, text: a.change.skill_text! })}>
+                          View SKILL.md
+                        </Button>
+                      )}
+                    </div>
                     {r && (r.reward_design_version || r.experiment_design_version) && (
                       <div className="text-muted-foreground">
                         frozen at {[r.reward_design_version && `reward v${r.reward_design_version}`,
@@ -175,6 +200,13 @@ function Arms({ e }: { e: ExperimentDetail }) {
           </tbody>
         </table>
       </div>
+      {viewText && (
+        <Modal title={`${viewText.label} — SKILL.md`} onClose={() => setViewText(null)} className="max-w-4xl">
+          <pre className="max-h-[65vh] overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+            {viewText.text}
+          </pre>
+        </Modal>
+      )}
     </Card>
   );
 }
@@ -224,7 +256,7 @@ function Applied({ e }: { e: ExperimentDetail }) {
             <tr><th className="px-3 py-2 font-medium">Gym field</th><th className="px-3 py-2 font-medium">Applied</th><th className="px-3 py-2 font-medium">Previous</th></tr>
           </thead>
           <tbody className="divide-y">
-            {a.actions.flatMap((act, i) => Object.keys(act.fields).filter((k) => k !== 'defaults_from').map((k) => (
+            {(a.actions ?? []).flatMap((act, i) => Object.keys(act.fields ?? {}).filter((k) => k !== 'defaults_from').map((k) => (
               <tr key={`${i}-${k}`}>
                 <td className="px-3 py-2 font-mono text-xs">{act.gym_id} · {k}</td>
                 <td className="px-3 py-2 font-mono text-xs">{show(act.fields[k])}</td>
@@ -239,6 +271,9 @@ function Applied({ e }: { e: ExperimentDetail }) {
 }
 
 function Jobs({ e }: { e: ExperimentDetail }) {
+  if (e.kind === 'skill' && !e.jobs.length) {
+    return <Card className="px-4 py-3 text-sm text-muted-foreground">Evaluated in the host <code className="font-mono text-xs">skill_bench</code> sandbox (no GPU jobs).</Card>;
+  }
   if (!e.jobs.length) {
     return <Card className="px-4 py-3 text-sm text-muted-foreground">No jobs yet: {e.status === 'draft' ? 'start the experiment to queue them.' : 'the engine queues them on its next tick.'}</Card>;
   }

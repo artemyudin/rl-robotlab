@@ -19,8 +19,13 @@ import numpy as np
 from mjlab.terrains.terrain_generator import SubTerrainCfg, TerrainGeometry, TerrainOutput
 from mjlab.terrains.utils import make_plane
 
-_ROAD_RGBA = (0.22, 0.22, 0.25, 1.0)
+_ROAD_RGBA = (0.18, 0.18, 0.20, 1.0)
+_FBX_CURB_RGBA = (0.85, 0.85, 0.82, 1.0)
 _WALL_RGBA = (0.72, 0.25, 0.22, 1.0)
+_CURB_RED_RGBA = (0.78, 0.18, 0.16, 1.0)
+_CURB_WHITE_RGBA = (0.92, 0.92, 0.90, 1.0)
+_GRASS_RGBA = (0.28, 0.52, 0.24, 1.0)
+_GOAL_RGBA = (0.98, 0.98, 0.96, 1.0)
 _HOME_FLOOR_RGBA = (0.58, 0.48, 0.38, 1.0)
 _FENCE_PANEL_RGBA = (0.64, 0.65, 0.67, 0.45)
 _FENCE_POST_RGBA = (0.06, 0.06, 0.07, 1.0)
@@ -32,6 +37,94 @@ _HOME_ASSETS_DIR = Path(__file__).resolve().parent / "assets" / "home_track"
 def _load_home_layout(path: str) -> dict:
     with open(path, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+# Unity JetRacer W-course (hand-built w-course-jetracer Race Track Construction
+# Kit tiles) uses sim units where the car box is ~4.3 long vs 0.243 m real → K≈17.6.
+# Do NOT use TrackGenerator 16×7 defaults — those make a plain oval, not the W.
+UNITY_WCOURSE_SCALE = 17.6  # sim units per real meter
+UNITY_WCOURSE_TILE_M = 20.0 / UNITY_WCOURSE_SCALE
+# Drivable asphalt width ≈ 3–4 JetRacer widths (matches sac-lap.gif).
+UNITY_WCOURSE_CORRIDOR_M = 0.80
+# Visual road surface in gym_road.obj sits at z = 0.03 m (ROAD_Z in build_generated_track.py).
+UNITY_WCOURSE_ROAD_Z_M = 0.03
+# Invisible collision/lidar curb boxes (must exceed laser_link z ≈ 0.17 m;
+# visual curb appearance comes from the textured FBX curb meshes).
+UNITY_WCOURSE_WALL_H_M = 0.30
+UNITY_WCOURSE_WALL_T_M = 0.025
+_WCOURSE_ASSETS_DIR = Path(__file__).resolve().parent / "assets" / "wcourse"
+
+
+@lru_cache(maxsize=4)
+def _load_wcourse_centerline(path: str, mtime_ns: int) -> dict:
+    del mtime_ns  # cache key only — bust when the JSON file changes on disk
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def build_rounded_rect_centerline(
+    width: float,
+    height: float,
+    corner_radius: float,
+    samples_per_straight: int = 24,
+    samples_per_corner: int = 12,
+) -> np.ndarray:
+    """Closed CCW rounded-rectangle centerline ``(N, 2)`` centered at (0, 0).
+
+    Matches Unity ``TrackGenerator`` rectangle + rounded corners (no chicanes):
+    outer span ``width`` × ``height`` is the distance between opposite straight
+    centerlines (Unity cell-center span after SI scale).
+    """
+    half_w = 0.5 * width
+    half_h = 0.5 * height
+    r = float(np.clip(corner_radius, 1e-3, min(half_w, half_h) - 1e-3))
+    pts: list[np.ndarray] = []
+
+    # Bottom straight: x -half_w+r → +half_w-r, y = -half_h
+    xs = np.linspace(-half_w + r, half_w - r, samples_per_straight, endpoint=False)
+    for x in xs:
+        pts.append(np.array([x, -half_h], dtype=np.float64))
+
+    # Bottom-right corner: center (+half_w-r, -half_h+r), -90° → 0°
+    angs = np.linspace(-0.5 * math.pi, 0.0, samples_per_corner, endpoint=False)
+    cx, cy = half_w - r, -half_h + r
+    for a in angs:
+        pts.append(np.array([cx + r * math.cos(a), cy + r * math.sin(a)], dtype=np.float64))
+
+    # Right straight: y -half_h+r → +half_h-r, x = +half_w
+    ys = np.linspace(-half_h + r, half_h - r, samples_per_straight, endpoint=False)
+    for y in ys:
+        pts.append(np.array([half_w, y], dtype=np.float64))
+
+    # Top-right corner: center (+half_w-r, +half_h-r), 0° → +90°
+    angs = np.linspace(0.0, 0.5 * math.pi, samples_per_corner, endpoint=False)
+    cx, cy = half_w - r, half_h - r
+    for a in angs:
+        pts.append(np.array([cx + r * math.cos(a), cy + r * math.sin(a)], dtype=np.float64))
+
+    # Top straight: x +half_w-r → -half_w+r, y = +half_h
+    xs = np.linspace(half_w - r, -half_w + r, samples_per_straight, endpoint=False)
+    for x in xs:
+        pts.append(np.array([x, half_h], dtype=np.float64))
+
+    # Top-left corner: center (-half_w+r, +half_h-r), +90° → +180°
+    angs = np.linspace(0.5 * math.pi, math.pi, samples_per_corner, endpoint=False)
+    cx, cy = -half_w + r, half_h - r
+    for a in angs:
+        pts.append(np.array([cx + r * math.cos(a), cy + r * math.sin(a)], dtype=np.float64))
+
+    # Left straight: y +half_h-r → -half_h+r, x = -half_w
+    ys = np.linspace(half_h - r, -half_h + r, samples_per_straight, endpoint=False)
+    for y in ys:
+        pts.append(np.array([-half_w, y], dtype=np.float64))
+
+    # Bottom-left corner: center (-half_w+r, -half_h+r), +180° → +270°
+    angs = np.linspace(math.pi, 1.5 * math.pi, samples_per_corner, endpoint=False)
+    cx, cy = -half_w + r, -half_h + r
+    for a in angs:
+        pts.append(np.array([cx + r * math.cos(a), cy + r * math.sin(a)], dtype=np.float64))
+
+    return np.stack(pts, axis=0)
 
 
 def build_oval_centerline(
@@ -372,4 +465,372 @@ class HomeTrackTerrainCfg(SubTerrainCfg):
             )
             geometries.append(TerrainGeometry(geom=cap_geom, color=_FENCE_POST_RGBA))
 
+        return TerrainOutput(origin=self.spawn_origin_local(), geometries=geometries)
+
+
+@dataclass(kw_only=True)
+class WCourseTerrainCfg(SubTerrainCfg):
+    """W-course gym from ``wcourse-gym.fbx`` (Gen_Road/Curbs/Goals) at SI scale.
+
+    Centreline + spawn + analytic gates come from ``goals.json`` /
+    ``centerline.json`` (imported from Gen_Goal-1..N). Visual road/curbs are the
+    FBX OBJs; lidar/crash walls stay box loops offset from the centreline.
+    Gate geoms are visual-only — crossings are ``goal_reached`` in rewards.
+    """
+
+    centerline_path: str = str(_WCOURSE_ASSETS_DIR / "centerline.json")
+    tiles_path: str = str(_WCOURSE_ASSETS_DIR / "tiles.json")
+    goals_path: str = str(_WCOURSE_ASSETS_DIR / "goals.json")
+    road_mesh_path: str = str(_WCOURSE_ASSETS_DIR / "road_ribbon.obj")
+    gym_road_path: str = str(_WCOURSE_ASSETS_DIR / "gym_road.obj")
+    gym_curb_l_path: str = str(_WCOURSE_ASSETS_DIR / "gym_curb_l.obj")
+    gym_curb_r_path: str = str(_WCOURSE_ASSETS_DIR / "gym_curb_r.obj")
+    gym_grass_path: str = str(_WCOURSE_ASSETS_DIR / "gym_grass.obj")
+    asphalt_tex_path: str = str(_WCOURSE_ASSETS_DIR / "textures" / "asphalt.png")
+    curb_tex_path: str = str(_WCOURSE_ASSETS_DIR / "textures" / "curb.png")
+    grass_tex_path: str = str(_WCOURSE_ASSETS_DIR / "textures" / "grass.png")
+    corridor_width_range: tuple[float, float] = (
+        UNITY_WCOURSE_CORRIDOR_M,
+        UNITY_WCOURSE_CORRIDOR_M,
+    )
+    wall_height: float = UNITY_WCOURSE_WALL_H_M
+    wall_thickness: float = UNITY_WCOURSE_WALL_T_M
+    road_z: float = UNITY_WCOURSE_ROAD_Z_M
+    # Prefer the Blender wcourse-gym.fbx visual; kit tiles / ribbon are fallbacks.
+    place_kit_meshes: bool = False
+    place_road_ribbon: bool = False
+    place_gym_fbx: bool = True
+    place_gym_grass: bool = True
+    # Candy-stripe curb boxes fight the FBX look; keep them as lidar/crash only.
+    place_visual_curb_boxes: bool = False
+    place_goals: bool = True
+    goal_height_m: float = 0.02
+    goal_thickness_m: float = 0.025
+    goal_cylinder_radius_m: float = 0.02
+
+    def _layout(self) -> dict:
+        path = Path(self.centerline_path)
+        return _load_wcourse_centerline(str(path), path.stat().st_mtime_ns)
+
+    def goals_local(self) -> list[dict]:
+        path = Path(self.goals_path)
+        if not path.is_file():
+            return []
+        return list(json.loads(path.read_text(encoding="utf-8")).get("goals") or [])
+
+    def centerline_local(self, difficulty: float = 0.0) -> np.ndarray:
+        del difficulty
+        return np.asarray(self._layout()["centerline_local_m"], dtype=np.float64)
+
+    def spawn_origin_local(self) -> np.ndarray:
+        origin = np.asarray(self._layout()["spawn_local_m"], dtype=np.float64).copy()
+        origin[2] = float(self.road_z)
+        return origin
+
+    def _add_kit_meshes(self, spec: mujoco.MjSpec, body: mujoco.MjsBody) -> list[TerrainGeometry]:
+        geoms: list[TerrainGeometry] = []
+        tiles_file = Path(self.tiles_path)
+        if not tiles_file.is_file():
+            return geoms
+        tiles_doc = json.loads(tiles_file.read_text(encoding="utf-8"))
+        shift = np.asarray(self._layout()["origin_shift_m"], dtype=np.float64)
+        scale = float(tiles_doc.get("scale_sim_units_per_m", UNITY_WCOURSE_SCALE))
+
+        mesh_files = {
+            "Track_Straight": _WCOURSE_ASSETS_DIR / "Track_Straight.obj",
+            "Track_Curve_A": _WCOURSE_ASSETS_DIR / "Track_Curve_A.obj",
+            "Track_Curve_A_Flipped": _WCOURSE_ASSETS_DIR / "Track_Curve_A_Flipped.obj",
+        }
+        for kind, path in mesh_files.items():
+            if not path.is_file():
+                continue
+            mesh_name = f"wcourse_{kind.lower()}"
+            if not any(m.name == mesh_name for m in spec.meshes):
+                spec.add_mesh(name=mesh_name, file=str(path))
+
+        for i, tile in enumerate(tiles_doc.get("tiles") or []):
+            if min(tile.get("scale") or [1, 1, 1]) < 0.5:
+                continue  # skip thin barrier stubs
+            kind = tile["kind"]
+            mesh_name = f"wcourse_{kind.lower()}"
+            if not any(m.name == mesh_name for m in spec.meshes):
+                continue
+            ux, uy, uz = tile["pos"]
+            # Unity XYZ Y-up → MuJoCo XZY Z-up, then shift into patch-local frame.
+            mx = ux / scale - float(shift[0])
+            my = uz / scale - float(shift[1])
+            mz = uy / scale
+            # Unity quat (x,y,z,w) yaw about Y → MuJoCo yaw about Z.
+            qx, qy, qz, qw = tile["rot"]
+            # Map rotation: Unity Y-up yaw to MuJoCo Z-up yaw (approx for planar tiles).
+            yaw = 2.0 * math.atan2(qy, qw)
+            half = 0.5 * yaw
+            quat = (math.cos(half), 0.0, 0.0, math.sin(half))
+            geom = body.add_geom(
+                name=f"wcourse_tile_{i}_{next(_WALL_SEQ)}",
+                type=mujoco.mjtGeom.mjGEOM_MESH,
+                meshname=mesh_name,
+                pos=(mx, my, mz),
+                quat=quat,
+                contype=0,
+                conaffinity=0,
+                group=1,
+            )
+            geoms.append(TerrainGeometry(geom=geom, color=None))
+        return geoms
+
+    def _add_goals(self, body: mujoco.MjsBody) -> list[TerrainGeometry]:
+        """Thin Goal-N stripes across the asphalt (Blender gate lines); crossings in rewards.
+
+        Box local X = travel (thin), local Y = across road (wide) — same as Blender
+        Gen_Goal cylinders which span the corridor perpendicular to the path.
+        """
+        geoms: list[TerrainGeometry] = []
+        if not self.place_goals:
+            return geoms
+        h = self.goal_height_m
+        t = self.goal_thickness_m
+        half_corridor = 0.5 * self.corridor_width_range[0]
+        goals = self.goals_local()
+        for i, g in enumerate(goals):
+            x, y, _ = g["pos_local_m"]
+            nxt = goals[(i + 1) % len(goals)]["pos_local_m"]
+            dx = float(nxt[0]) - float(x)
+            dy = float(nxt[1]) - float(y)
+            # Prefer travel-to-next; fall back to stored yaw from the FBX export.
+            if abs(dx) + abs(dy) > 1e-4:
+                yaw = math.atan2(dy, dx)
+            else:
+                yaw = float(g.get("yaw", 0.0))
+            half_yaw = 0.5 * yaw
+            half_w = min(float(g.get("half_width_m", half_corridor)), half_corridor)
+            geom = body.add_geom(
+                name=f"goal_{int(g['index'])}_{next(_WALL_SEQ)}",
+                type=mujoco.mjtGeom.mjGEOM_BOX,
+                size=(t, half_w, 0.5 * h),
+                pos=(float(x), float(y), 0.5 * h + 0.032),
+                quat=(math.cos(half_yaw), 0.0, 0.0, math.sin(half_yaw)),
+                contype=0,
+                conaffinity=0,
+                group=1,
+            )
+            geoms.append(TerrainGeometry(geom=geom, color=_GOAL_RGBA))
+        return geoms
+
+    def _ensure_gym_materials(self, spec: mujoco.MjSpec) -> None:
+        """Kit textures from wcourse-gym.fbx (asphalt / curb / grass PNGs)."""
+        specs = (
+            ("wcourse_asphalt_tex", "wcourse_asphalt_mat", self.asphalt_tex_path),
+            ("wcourse_curb_tex", "wcourse_curb_mat", self.curb_tex_path),
+            ("wcourse_grass_tex", "wcourse_grass_mat", self.grass_tex_path),
+        )
+        existing_tex = {t.name for t in spec.textures}
+        existing_mat = {m.name for m in spec.materials}
+        for tex_name, mat_name, path in specs:
+            if not Path(path).is_file():
+                continue
+            if tex_name not in existing_tex:
+                spec.add_texture(
+                    name=tex_name,
+                    type=mujoco.mjtTexture.mjTEXTURE_2D,
+                    file=path,
+                )
+                existing_tex.add(tex_name)
+            if mat_name not in existing_mat:
+                mat = spec.add_material(name=mat_name)
+                mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB.value] = tex_name
+                existing_mat.add(mat_name)
+
+    def _add_visual_mesh(
+        self,
+        spec: mujoco.MjSpec,
+        body: mujoco.MjsBody,
+        *,
+        path: Path,
+        mesh_name: str,
+        material: str | None,
+        rgba: tuple[float, float, float, float] | None,
+    ) -> list[TerrainGeometry]:
+        geoms: list[TerrainGeometry] = []
+        if not path.is_file():
+            return geoms
+        if not any(m.name == mesh_name for m in spec.meshes):
+            spec.add_mesh(
+                name=mesh_name,
+                file=str(path),
+                inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL,
+            )
+        use_mat = material if material and any(m.name == material for m in spec.materials) else None
+        kwargs = dict(
+            name=f"{mesh_name}_{next(_WALL_SEQ)}",
+            type=mujoco.mjtGeom.mjGEOM_MESH,
+            meshname=mesh_name,
+            pos=(0.0, 0.0, 0.0),
+            contype=0,
+            conaffinity=0,
+            group=1,
+        )
+        if use_mat:
+            kwargs["material"] = use_mat
+        geom = body.add_geom(**kwargs)
+        # Textured geoms: leave color=None so mjlab doesn't overwrite the material.
+        geoms.append(TerrainGeometry(geom=geom, color=None if use_mat else rgba))
+        return geoms
+
+    def _add_gym_fbx(self, spec: mujoco.MjSpec, body: mujoco.MjsBody) -> list[TerrainGeometry]:
+        """Textured road / curb / grass from ``wcourse-gym.fbx`` (no contact)."""
+        geoms: list[TerrainGeometry] = []
+        if not self.place_gym_fbx:
+            return geoms
+        self._ensure_gym_materials(spec)
+        if self.place_gym_grass:
+            geoms.extend(
+                self._add_visual_mesh(
+                    spec,
+                    body,
+                    path=Path(self.gym_grass_path),
+                    mesh_name="wcourse_gym_grass",
+                    material="wcourse_grass_mat",
+                    rgba=_GRASS_RGBA,
+                )
+            )
+        geoms.extend(
+            self._add_visual_mesh(
+                spec,
+                body,
+                path=Path(self.gym_road_path),
+                mesh_name="wcourse_gym_road",
+                material="wcourse_asphalt_mat",
+                rgba=_ROAD_RGBA,
+            )
+        )
+        geoms.extend(
+            self._add_visual_mesh(
+                spec,
+                body,
+                path=Path(self.gym_curb_l_path),
+                mesh_name="wcourse_gym_curb_l",
+                material="wcourse_curb_mat",
+                rgba=_FBX_CURB_RGBA,
+            )
+        )
+        geoms.extend(
+            self._add_visual_mesh(
+                spec,
+                body,
+                path=Path(self.gym_curb_r_path),
+                mesh_name="wcourse_gym_curb_r",
+                material="wcourse_curb_mat",
+                rgba=_FBX_CURB_RGBA,
+            )
+        )
+        return geoms
+
+    def _add_road_ribbon(self, spec: mujoco.MjSpec, body: mujoco.MjsBody) -> list[TerrainGeometry]:
+        geoms: list[TerrainGeometry] = []
+        path = Path(self.road_mesh_path)
+        if not self.place_road_ribbon or not path.is_file():
+            return geoms
+        mesh_name = "wcourse_road_ribbon"
+        if not any(m.name == mesh_name for m in spec.meshes):
+            # Flat asphalt strip has ~zero volume; shell inertia avoids compile error.
+            spec.add_mesh(
+                name=mesh_name,
+                file=str(path),
+                inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL,
+            )
+        geom = body.add_geom(
+            name=f"wcourse_road_{next(_WALL_SEQ)}",
+            type=mujoco.mjtGeom.mjGEOM_MESH,
+            meshname=mesh_name,
+            pos=(0.0, 0.0, 0.0),
+            contype=0,
+            conaffinity=0,
+            group=1,
+        )
+        geoms.append(TerrainGeometry(geom=geom, color=_ROAD_RGBA))
+        return geoms
+
+    def _add_curb_loop(
+        self,
+        body: mujoco.MjsBody,
+        loop_pts: np.ndarray,
+    ) -> list[TerrainGeometry]:
+        """Curb collision/lidar boxes (hidden + shadow-free in group 4 unless visual)."""
+        geoms: list[TerrainGeometry] = []
+        n = len(loop_pts)
+        # Subsample to ~0.06 m segments so walls hug tight curves cleanly.
+        step = max(1, int(round(0.06 / max(float(np.mean(np.linalg.norm(np.diff(loop_pts, axis=0), axis=1))), 1e-3))))
+        idxs = list(range(0, n, step))
+        if idxs[-1] % n != 0:
+            idxs.append(n)
+        for k, i in enumerate(idxs[:-1]):
+            j = idxs[k + 1] % n if idxs[k + 1] >= n else idxs[k + 1]
+            if j == i:
+                continue
+            p0 = loop_pts[i % n]
+            p1 = loop_pts[j % n]
+            seg = p1 - p0
+            length = float(np.linalg.norm(seg))
+            if length < 1e-4:
+                continue
+            mid = 0.5 * (p0 + p1)
+            yaw = math.atan2(float(seg[1]), float(seg[0]))
+            half_yaw = 0.5 * yaw
+            if self.place_visual_curb_boxes:
+                rgba = _CURB_RED_RGBA if (k % 2 == 0) else _CURB_WHITE_RGBA
+                group = 0
+            else:
+                # Collision / lidar only in group 4: hidden from camera & shadow map,
+                # opaque alpha so mujoco_warp raycasting hits reliably.
+                rgba = (0.15, 0.15, 0.16, 1.0)
+                group = 4
+            geom = body.add_geom(
+                name=f"curb_{next(_WALL_SEQ)}",
+                type=mujoco.mjtGeom.mjGEOM_BOX,
+                size=(0.5 * length + 0.5 * self.wall_thickness, 0.5 * self.wall_thickness, 0.5 * self.wall_height),
+                pos=(float(mid[0]), float(mid[1]), float(self.road_z) + 0.5 * self.wall_height),
+                quat=(math.cos(half_yaw), 0.0, 0.0, math.sin(half_yaw)),
+                group=group,
+            )
+            geoms.append(TerrainGeometry(geom=geom, color=rgba))
+        return geoms
+
+    def function(
+        self, difficulty: float, spec: mujoco.MjSpec, rng: np.random.Generator
+    ) -> TerrainOutput:
+        del rng
+        body = spec.body("terrain")
+        geometries: list[TerrainGeometry] = []
+
+        # Fallback green surround only when the textured FBX grass mesh isn't active
+        # (otherwise both sit at z = 0.0 and z-fight from the top-down camera).
+        if not (self.place_gym_fbx and self.place_gym_grass and Path(self.gym_grass_path).is_file()):
+            for box in make_plane(body, self.size, 0.0, center_zero=False):
+                box.contype = 0
+                box.conaffinity = 0
+                geometries.append(TerrainGeometry(geom=box, color=_GRASS_RGBA))
+
+        # Invisible collision-only road surface at road_z = 0.03 m matching gym_road.obj.
+        for road_col in make_plane(body, self.size, float(self.road_z), center_zero=False):
+            road_col.group = 3
+            geometries.append(TerrainGeometry(geom=road_col, color=None))
+
+        geometries.extend(self._add_gym_fbx(spec, body))
+        geometries.extend(self._add_road_ribbon(spec, body))
+        if self.place_kit_meshes:
+            geometries.extend(self._add_kit_meshes(spec, body))
+        geometries.extend(self._add_goals(body))
+
+        corridor_w = self.corridor_width_range[0] + float(difficulty) * (
+            self.corridor_width_range[1] - self.corridor_width_range[0]
+        )
+        half_w = 0.5 * corridor_w
+        # Flush inner wall face with road edge (+half_w / -half_w) instead of straddling it.
+        wall_offset = half_w + 0.5 * self.wall_thickness
+        centerline = self.centerline_local(difficulty)
+        inner_wall = _offset_closed_polyline(centerline, +wall_offset)
+        outer_wall = _offset_closed_polyline(centerline, -wall_offset)
+        geometries.extend(self._add_curb_loop(body, inner_wall))
+        geometries.extend(self._add_curb_loop(body, outer_wall))
         return TerrainOutput(origin=self.spawn_origin_local(), geometries=geometries)

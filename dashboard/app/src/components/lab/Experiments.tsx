@@ -47,6 +47,7 @@ export function changeText(c: ExperimentChange | undefined): string {
     c.reward_design_id ? `reward ${shortId(c.reward_design_id)}` : null,
     c.experiment_design_id ? `experiment design ${shortId(c.experiment_design_id)}` : null,
     c.init_checkpoint ? `warm start ${c.init_checkpoint.split('/').pop()}` : null,
+    c.skill_text ? `SKILL.md (${c.skill_text.length} chars)` : null,
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'task defaults';
 }
@@ -68,7 +69,7 @@ export function ExperimentList() {
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <p className="text-xs text-muted-foreground">
           Each arm trains on several seeds at idle priority (only when nothing else is queued), is evaluated, and is
-          compared with the control on a metric fixed before it ran. Create them from the chat panel (create_experiment).
+          compared with the control on a metric fixed before it ran. SMART-E queues skill A/B runs automatically, or create them from chat.
         </p>
         <Select value={status} onChange={(e) => setStatus(e.target.value)} className="h-8 text-xs">
           {FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
@@ -107,11 +108,14 @@ function ExperimentRow({ e }: { e: ExperimentSummary }) {
   return (
     <tr className="align-top hover:bg-muted/30">
       <td className="max-w-md px-3 py-2">
-        <Link to="/lab/experiments/$experimentId" params={{ experimentId: e.id }} className="font-medium hover:underline">
-          {e.title || shortId(e.id)}
-        </Link>
+        <div className="flex items-center gap-1.5">
+          <Link to="/lab/experiments/$experimentId" params={{ experimentId: e.id }} className="font-medium hover:underline">
+            {e.title || shortId(e.id)}
+          </Link>
+          {e.origin?.by === 'madscientist' && <Badge tone="violet" className="px-1.5 py-0 text-[10px]">SMART-E</Badge>}
+        </div>
         <div className="truncate text-xs text-muted-foreground" title={e.hypothesis ?? ''}>
-          {e.robot} · {e.gym_id?.split(':').pop()} · {formatNumber(e.budget ?? 0, 0)} its × {e.seeds} seeds
+          {e.robot} · {e.gym_id?.split(':').pop()} · {formatNumber(e.budget ?? 0, 0)} {e.kind === 'skill' ? 'case(s)' : 'its'} × {e.seeds} {e.kind === 'skill' ? 'trial(s)' : 'seeds'}
         </div>
       </td>
       <td className="px-3 py-2"><ExperimentStatusBadge status={e.status} /></td>

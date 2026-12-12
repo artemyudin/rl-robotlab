@@ -23,6 +23,28 @@ export function StatusBadge({ status }: { status: Run['status'] }) {
   );
 }
 
+const PHASES: Record<string, { label: string; tone: Tone }> = {
+  starting: { label: 'Starting', tone: 'neutral' },
+  loading_demos: { label: 'Loading demos', tone: 'neutral' },
+  bc_pretrain: { label: 'BC pretrain', tone: 'amber' },
+  initial_collect: { label: 'Initial collect', tone: 'neutral' },
+  training: { label: 'Training', tone: 'blue' },
+  eval: { label: 'Evaluating', tone: 'violet' },
+  collecting_demos: { label: 'Collecting demos', tone: 'blue' },
+};
+
+/** What an active run is doing right now (training, evaluating, ...), as its trainer reports it. */
+export function PhaseBadge({ run }: { run: Pick<Run, 'status' | 'phase' | 'phase_at'> }) {
+  if (!run.phase || (run.status !== 'IN_PROGRESS' && run.status !== 'PAUSE_REQUESTED')) return null;
+  const p = PHASES[run.phase] || { label: run.phase.replace(/_/g, ' '), tone: 'neutral' as Tone };
+  const since = run.phase_at ? `since ${new Date(run.phase_at).toLocaleTimeString()}` : '';
+  return (
+    <span title={`Phase: ${p.label}${since ? ` (${since})` : ''}`}>
+      <Badge tone={p.tone}>{p.label}</Badge>
+    </span>
+  );
+}
+
 const TYPES: Record<string, string> = {
   TRAIN: 'Train', EVAL: 'Eval', DEMO: 'Demo', BC_TRAINING_ONLY: 'BC', EXPORT: 'Export', VIDEO: 'Video',
 };
@@ -49,6 +71,8 @@ export function runTitle(run: Pick<Run, 'name' | 'gym_name' | 'task_id' | 'job_t
 const HEADLINE_TAGS = [
   'demo/mean_reward',
   'Train/mean_reward',
+  'Eval/mean_return',
+  'Eval/running_return',
   'eval/Metrics/AverageReturn',
   'train/Metrics/AverageReturn',
   'metrics/Metrics/AverageReturn',
@@ -67,6 +91,13 @@ export const DEFAULT_TAGS = [
   'demo/episode_return',
   'Train/mean_reward',
   'Train/mean_episode_length',
+  'Episode_Metrics/goals',
+  'Train/goals_last30',
+  'Eval/mean_return',
+  'Eval/running_return',
+  'Eval/mean_episode_length',
+  'Eval/fall_rate',
+  'Eval/mean_reward_per_step',
   'Loss/value',
   'Loss/surrogate',
   'Loss/entropy',

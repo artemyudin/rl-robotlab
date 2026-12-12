@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { cleanTodos, compactSession, runTurn } from './agent.js';
+import { applyFork, cleanTodos, compactSession, runTurn } from './agent.js';
 import { config, REPO_DIR } from './config.js';
 import { loadMcpServers, McpClient } from './mcp.js';
 import { cursorCatalog, cursorProblem, dropAgent } from './cursor.js';
@@ -9,7 +9,11 @@ import { PROVIDERS, providerProblems } from './openai.js';
 import { deleteSession, listSessions, loadSession, newSession, saveSession } from './sessions.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { Toolbox } from './toolbox.js';
+import { shell } from './shell.js';
+import { createSkillTools } from './skill_bench.js';
 import { fileForViewer, searchFiles, workspace } from './workspace.js';
+import { pullRequests } from './pull_request.js';
+import { authRequired, labTokenFromRequest, roleFromRequest } from './role.js';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const MAX_IMAGES = 8;
@@ -23,7 +27,8 @@ const mcp = new McpClient({
   cwd: REPO_DIR,
 });
 const extraServers = loadMcpServers(config.mcpFile).map((s) => new McpClient(s));
-const tools = new Toolbox([workspace, mcp, ...extraServers]);
+const skillTools = createSkillTools({ getToolbox: () => tools, runTurnFn: runTurn });
+const tools = new Toolbox([workspace, shell, pullRequests, skillTools, mcp, ...extraServers]);
 
 /** sessionId -> { controller, approvals: Map<toolUseId, resolve> } while a turn runs. */
 const running = new Map();
@@ -37,7 +42,7 @@ function cors(req) {
     Object.assign(h, {
       'access-control-allow-origin': origin,
       'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-      'access-control-allow-headers': 'content-type',
+      'access-control-allow-headers': 'content-type, x-lab-token',
       'access-control-allow-private-network': 'true',
     });
   }
@@ -74,7 +79,7 @@ async function status() {
   const cursor = config.cursorKey ? ((await cursorCatalog()).length ? 'ok' : cursorProblem() || 'unavailable') : 'off';
   await listModels();
   const providers = Object.fromEntries(Object.entries(PROVIDERS).map(([api, p]) => [api, p.key() ? providerProblems[api] || 'ok' : 'off']));
-  const base = { model: config.model, key: hasKey(), anthropic: Boolean(config.anthropicKey), cursor, providers };
+  const base = { model: config.model, key: hasKey(), anthropic: Boolean(config.anthropicKey), cursor, providers, auth: authRequired() };
   const listed = await tools.listTools();
   const servers = Object.fromEntries([mcp, ...extraServers].map((s) => [s.name, tools.problems[s.name] || `${s.tools.length} tools`]));
   const consoleError = tools.problems[mcp.name];
@@ -119,6 +124,9 @@ async function streamTurn(req, res, id) {
   if (!hasKey()) return send(req, res, 503, { error: NO_KEY });
   const { text, context, options, attachments, images } = await readMessage(req);
   const session = await loadSession(id);
+  session.role = roleFromRequest(req);
+  session.godMode = session.role === 'god';
+  session.labToken = labTokenFromRequest(req);
 
   let markDone;
   const run = { controller: new AbortController(), approvals: new Map(), inbox: [], engine: null, session, done: new Promise((r) => { markDone = r; }) };
@@ -239,6 +247,24 @@ async function route(req, res) {
     const compacted = await compactSession({ session, tools });
     if (compacted) await saveSession(session);
     return send(req, res, 200, { ...session, compacted });
+  } else if (req.method === 'POST' && action === 'fork') {
+    // Split the chat at a user message. That message stays; the other side is a new archived chat.
+    if (running.has(id)) return send(req, res, 409, { error: 'wait for the current answer to finish' });
+    const body = await readJson(req);
+    const session = await loadSession(id);
+    const archive = newSession();
+    applyFork(session, archive, { turn: body.turn, keep: body.keep });
+    await saveSession(archive);
+    try {
+      await saveSession(session);
+    } catch (e) {
+      await deleteSession(archive.id);
+      throw e;
+    }
+    return send(req, res, 200, {
+      session,
+      archive: { id: archive.id, title: archive.title, archived: true, holds: archive.holds },
+    });
   } else if (req.method === 'PUT' && action === 'todos') {
     // The page ticks items off or dismisses the list; a running answer saves its own copy, so edit that one.
     const todos = cleanTodos((await readJson(req)).todos);

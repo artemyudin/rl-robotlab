@@ -20,9 +20,9 @@ def test_gym_doc():
     assert gyms.GYMS.gym_doc({"task_id": "Not-This-Robot"}) is None
 
 
-def test_train_command_uses_shared_entry():
+def test_train_command_uses_entry():
     argv, env = launch._core.train_command({"_id": "j1", "max_iterations": 10, "seed": 3}, 0, launch.CONFIG)
-    assert argv[1].endswith("mjlab_core/train_entry.py") and argv[2] == launch.DEFAULT_TASK
+    assert argv[1].endswith("jetracer_mujoco/train_entry.py") and argv[2] == launch.DEFAULT_TASK
     assert argv[argv.index("--agent.max-iterations") + 1] == "10"
     assert env == {}
 

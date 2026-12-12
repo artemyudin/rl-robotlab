@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  applyOptions, attachmentBlocks, rewind, serverResultText, toolsForMode, turnStarts,
+  appendUserContent, applyFork, applyOptions, attachmentBlocks, FORK_ACK, forkMessages, rewind, serverResultText, toolsForMode, turnStarts,
 } from '../src/agent.js';
 import { toolUseId, transcript } from '../src/cursor.js';
 import { cursorSelection, describe, fromAnthropic, fromCursor, providerOf, requestParams } from '../src/models.js';
@@ -27,6 +27,111 @@ test('turns are what the user typed, not page context, files or summaries', () =
   rewind(session, 0);
   assert.equal(session.messages.length, 2);
   assert.throws(() => rewind(session, 0), /no message 0/);
+});
+
+const toolUse = { type: 'tool_use', id: 't', name: 'grep', input: {} };
+const toolResult = { type: 'tool_result', tool_use_id: 't', content: 'r' };
+
+/** summary, first, a tool call whose result shares the next user message, then third. */
+function thread() {
+  return [
+    { role: 'user', content: [text('<conversation_summary>\nearlier\n</conversation_summary>')] },
+    { role: 'assistant', content: [text('ok')] },
+    { role: 'user', content: [text('<page_context>\npage: /app\n</page_context>'), text('first')] },
+    { role: 'assistant', content: [toolUse] },
+    { role: 'user', content: [toolResult, text('second')] },
+    { role: 'assistant', content: [text('answer')] },
+    { role: 'user', content: [text('third')] },
+  ];
+}
+
+test('fork keeps the chosen side, including the message, and returns the other side to archive', () => {
+  const messages = thread();
+  const above = forkMessages(messages, 1, 'above');
+  assert.equal(above.kept.length, 5);
+  assert.equal(above.kept[4].content.at(-1).text, 'second');
+  assert.equal(above.kept[4].content[0].type, 'tool_result');
+  assert.deepEqual(above.cut.map((m) => m.content.at(-1).text), ['answer', 'third']);
+
+  const below = forkMessages(messages, 1, 'below');
+  assert.equal(below.cut.at(-1).content.length, 1);
+  assert.equal(below.cut.at(-1).content[0].type, 'tool_result');
+  assert.equal(below.cut.at(-2).content[0].type, 'tool_use');
+  assert.deepEqual(below.kept[0].content, [text('second')]);
+  assert.equal(below.kept.at(-1).content[0].text, 'third');
+  assert.equal(JSON.stringify(messages), JSON.stringify(thread()));
+});
+
+test('fork refuses an empty side and a missing message', () => {
+  const only = [{ role: 'user', content: [text('only')] }];
+  assert.throws(() => forkMessages(only, 0, 'above'), /nothing below/);
+  assert.throws(() => forkMessages(only, 0, 'below'), /nothing above/);
+  assert.throws(() => forkMessages(thread(), 5, 'above'), /no message 5/);
+  assert.throws(() => forkMessages(thread(), 1, 'sideways'), /keep must be above or below/);
+});
+
+test('a web result that shares the forked message stays with the earlier side', () => {
+  const messages = [
+    { role: 'user', content: [text('first')] },
+    { role: 'assistant', content: [{ type: 'server_tool_use', id: 'w', name: 'web_search', input: {} }] },
+    { role: 'user', content: [{ type: 'web_search_tool_result', tool_use_id: 'w', content: [] }, text('second')] },
+    { role: 'assistant', content: [text('done')] },
+  ];
+  const { kept, cut } = forkMessages(messages, 1, 'below');
+  assert.equal(cut.at(-1).content[0].type, 'web_search_tool_result');
+  assert.deepEqual(kept[0].content, [text('second')]);
+});
+
+test('applyFork archives the cut, and keeping the earlier side still starts a new turn', () => {
+  const session = {
+    id: '2026-12-06-abcd1234',
+    title: 'Long chat',
+    messages: thread(),
+    todos: [{ content: 'x', status: 'pending' }],
+    context: { used: 10, limit: 100 },
+    model: 'm',
+    mode: 'ask',
+    web: false,
+    params: { effort: 'low' },
+    jobs: { a: { name: 'n', status: 'IN_PROGRESS' } },
+  };
+  const archive = { id: '2026-12-06-eeeeffff', title: '', messages: [], usage: { input_tokens: 9 } };
+  applyFork(session, archive, { turn: 1, keep: 'below' });
+  assert.equal(archive.archived, true);
+  assert.equal(archive.holds, 'above');
+  assert.equal(archive.forkedFrom, session.id);
+  assert.equal(archive.sourceTitle, 'Long chat');
+  assert.equal(archive.title, 'Earlier: Long chat');
+  assert.equal(archive.model, 'm');
+  assert.equal(archive.mode, 'ask');
+  assert.equal(archive.usage.input_tokens, undefined);
+  assert.equal(session.messages[0].content[0].text, 'second');
+  assert.equal(session.todos.length, 1);
+  assert.equal(session.context, undefined);
+  assert.deepEqual(session.forks, [{ id: archive.id, title: archive.title, holds: 'above' }]);
+  archive.jobs.a.name = 'changed';
+  archive.params.effort = 'high';
+  assert.equal(session.jobs.a.name, 'n');
+  assert.equal(session.params.effort, 'low');
+
+  const early = {
+    id: '2026-12-06-abcd1234',
+    title: 'Long chat',
+    messages: thread(),
+    todos: [{ content: 'x', status: 'pending' }],
+    context: { used: 1, limit: 2 },
+  };
+  const later = { id: '2026-12-06-ffffeeee', title: '', messages: [] };
+  applyFork(early, later, { turn: 1, keep: 'above' });
+  assert.equal(later.holds, 'below');
+  assert.equal(later.title, 'Later: Long chat');
+  assert.equal(later.messages.at(-1).content[0].text, 'third');
+  assert.equal(early.messages.at(-1).content[0].text, FORK_ACK);
+  assert.equal(early.messages.at(-2).content.at(-1).text, 'second');
+  assert.deepEqual(early.todos, []);
+  appendUserContent(early.messages, [text('next')]);
+  assert.equal(early.messages.at(-1).role, 'user');
+  assert.deepEqual(early.messages.at(-1).content, [text('next')]);
 });
 
 test('Ask and Plan modes only offer read-only tools', () => {

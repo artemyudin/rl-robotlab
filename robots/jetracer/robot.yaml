@@ -30,11 +30,18 @@ supports:
   reward_specs: true
   live_view: false
 
+# A/B experiments (experiment-engine + SMART-E). Off until the operator
+# sets this back to true. Runs that have already started are left alone.
+experiments:
+  enabled: false
+
 # Curriculum builder (rl_agent/curriculum): off until the trainer can start a
 # job from another job's learner + replay state (curriculum plan, Track 1).
 curriculum:
   enabled: false
   budget_field: num_iterations
+  checkpoint_field: location
+  gate_metrics: [score, goals_per_episode, speed, episode_length]
 
 assets:
   urdf: robots/jetracer/jetracer.urdf

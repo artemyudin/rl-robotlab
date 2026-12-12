@@ -1,0 +1,2 @@
+model 6b16179587ef29dd98afa509; task Mjlab-WCourse-Flat-JetRacer; minReverseWheelVel 6
+source: C:\Users\benja\Documents\agents\robots\LATEST\saved_models\jetracer_mujoco\rsl_rl\jetracer_track\2026-12-07_02-14-46_job_6b16163b05eaecd67d7701b7_0\policy_99.onnx

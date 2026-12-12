@@ -1,0 +1,82 @@
+{
+  "sim_units_per_meter": 17.6,
+  "axis": "unity_xyz_yup -> mujoco_xzy_zup / SCALE",
+  "source": "unity6.6/Assets/Race_Track_Construction_Kit/FBX",
+  "meshes": [
+    {
+      "kind": "Track_Straight",
+      "obj": "Track_Straight.obj",
+      "vertices": 1248,
+      "faces": 2188,
+      "submeshes": [
+        "mesh_0",
+        "mesh_1",
+        "mesh_2",
+        "mesh_3",
+        "mesh_4",
+        "mesh_5",
+        "mesh_6"
+      ],
+      "bbox_min": [
+        -0.14983437278053977,
+        -113.63643299449573,
+        -1.2616170734376778e-14
+      ],
+      "bbox_max": [
+        113.78639914772727,
+        0.0,
+        24.076846729625352
+      ]
+    },
+    {
+      "kind": "Track_Curve_A",
+      "obj": "Track_Curve_A.obj",
+      "vertices": 2916,
+      "faces": 5134,
+      "submeshes": [
+        "mesh_0",
+        "mesh_1",
+        "mesh_2",
+        "mesh_3",
+        "mesh_4",
+        "mesh_5",
+        "mesh_6"
+      ],
+      "bbox_min": [
+        -0.18487063321200284,
+        -227.42269342595878,
+        -1.2616170734376778e-14
+      ],
+      "bbox_max": [
+        227.27294921874997,
+        0.054002241654829544,
+        24.076846729625352
+      ]
+    },
+    {
+      "kind": "Track_Curve_A_Flipped",
+      "obj": "Track_Curve_A_Flipped.obj",
+      "vertices": 2916,
+      "faces": 5134,
+      "submeshes": [
+        "mesh_0",
+        "mesh_1",
+        "mesh_2",
+        "mesh_3",
+        "mesh_4",
+        "mesh_5",
+        "mesh_6"
+      ],
+      "bbox_min": [
+        -227.27294921874997,
+        -227.42269342595878,
+        -1.2616170734376778e-14
+      ],
+      "bbox_max": [
+        0.18487063321200284,
+        0.054002241654829544,
+        24.076846729625352
+      ]
+    }
+  ]
+}

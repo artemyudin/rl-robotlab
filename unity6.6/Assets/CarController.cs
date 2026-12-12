@@ -377,6 +377,9 @@ public class CarController : MonoBehaviour {
 
     public void addDebugSphere(directions d)
     {
+        // Sentis plays the policy itself. These markers are one new Sphere per
+        // lidar hit per physics step, and they take the frame rate with them.
+        if (GetComponent<SentisCarDriver>() != null || spherePrefab == null) return;
         RaycastHit obj = distToClosestObjectsRHs[(int) d];
         string colliderName = obj.collider.name;
         try{
@@ -500,7 +503,8 @@ public class CarController : MonoBehaviour {
     public void GetStats(){
         //setUpCanvas();
         //addKinematics();
-        addPerception();
+        if (GetComponent<SentisCarDriver>() == null)
+            addPerception();
         addCollisions();  
     }
     

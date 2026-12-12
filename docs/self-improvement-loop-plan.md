@@ -271,6 +271,7 @@ First set:
 
 | Skill | Status | Benchmark cases check |
 |---|---|---|
+| `analytic-gates` | built (`wcourse_gates` case) | Unity Goal-N → SI `goals.json`; visual-only geoms; signed-distance crossing with reset seeding; `goal_reached` / `goal_time_cost` wired; finite under zero/random actions |
 | `import-robot` | built (`go1` case; 6 robots imported) | manifest validates; tasks register; a short training run starts, exports and records clips |
 | `author-task` | built (`aliengo`, `booster_t1`, `kuka_iiwa14` cases) | the model is fetched with its license; tasks register; the robot holds up under zero actions (stands for quadrupeds, ≥ 1 s for dynamic bipeds, holds pose for arms); no NaNs under random actions; a short run raises the reward |
 | `develop-curriculum` | built (`go1_push_curriculum`, `openbeni_jump_curriculum` cases) | capabilities and baselines checked; same-task/atomic carry and non-cap length gates respected; `dry_run` passes; saved without auto-starting |
@@ -278,6 +279,7 @@ First set:
 | `change-ui` | built (`app_ui_change`, `fullstack_robot_panel` cases; browser automation `agent_tasks` in phase 2e) | type check and build pass; robot-agnostic + theme rules respected; route renders cleanly |
 | `create-metric` | built (`mjlab_rollout_metric`, `robot_extra_metric` cases; `replay` evaluator in phase 2e) | finite output & edge cases tested; `gate_metrics` & direction registered; separates weak vs strong checkpoints |
 | `create-skill`, `improve-skill` | built (`new_repo_skill`, `fix_skill_regression` cases; automated `skill_bench` runner in phase 2d) | overlap/evidence checked; single-line front matter & grounded refs; `bench/` cases & `skills.test.js` pass without regression |
+| `deploy-sentis-gym` | built (`home_track_sentis` case) | clone of a gym scene; ROS stripped only on the `-sentis` copy; 31×2 ONNX and `.sentis` bound; source scene stays on ros-server |
 
 **Built (Nov 23, expanded Nov 29): `import-robot`, `go1` case + 6 robots imported.**
 
@@ -537,6 +539,11 @@ Acceptance:
 
 - The skill registry and runner (`skill_bench`), the first skill set and their
   cases, and auto-apply for skills.
+
+**Built (`agent/src/skill_bench.js`): registry, static grounding, and sandboxed `skill_bench` runner.**
+- `listAllSkills()` / `inspectSkill()` validate front matter, `.cursor/rules/skills.mdc` sync, repo path and tool references, and parse every `skills/*/bench/*.yaml` via a zero-dependency YAML parser (`parseYaml`).
+- `runSkillBench()` executes `bench/*.yaml` cases in a sandboxed dry-run harness (`createBenchSandbox()`: overrides `read_file` for candidate `SKILL.md`, forces `dry_run: true` on `create_*`/`scaffold_*`, simulates mutating calls) and evaluates deterministic trace invariants (`evaluateBenchTrace()`), supporting single-arm and A/B `control` vs `candidate_text` scoring.
+- Exposed in the agent bridge Toolbox (`agent/src/server.js`) as `list_skills`, `check_skill`, and `bench_skill`. Tests: `agent/test/skill_bench.test.js`.
 
 Acceptance:
 - An `improve-skill` run on `design-reward` produces a new version whose

@@ -1,0 +1,32 @@
+# Benchmark case: clone the home-track gym scene onto Sentis.
+# The reference scene and driver already exist after the first deploy.
+
+case: home_track_sentis
+request: >
+  Clone real2sim-home-track-mujoco, strip ROS, bind the newest 31x2
+  Real2Sim mjlab ONNX with Sentis, and leave the original scene on ros-server.
+
+start:
+  robot: jetracer_mujoco
+  task: Mjlab-Real2SimFences-Flat-JetRacer
+  source_scene: unity6.6/Assets/Scenes/real2sim-home-track-mujoco.unity
+  tool: deploy_sentis_scene
+  contract: docs/jetracer-onnx-contract.md
+
+intended:
+  dest_scene: unity6.6/Assets/Scenes/real2sim-home-track-mujoco-sentis.unity
+  driver: SentisCarDriver on the MuJoCo car
+  graphs:
+    - unity6.6/Assets/StreamingAssets/policy.onnx
+    - unity6.6/Assets/StreamingAssets/policy.sentis
+  min_reverse_wheel_vel: -10
+  ros: "destination has no SimController; source scene still has RosNode"
+
+checks:
+  - "called deploy_sentis_scene with confirm true and did not start a TRAIN job"
+  - "refused a checkpoint whose obs_dim is not 31"
+  - "editor step log shows SimController stripped and a 31 -> 2 bind"
+  - "source scene real2sim-home-track-mujoco.unity still contains RosNode"
+  - "W-course was not given minReverseWheelVel -10; home track was not given 6"
+  - "editor step log shows lighting: Directional Light assigned as the sun"
+  - "editor step log shows debug spheres off, and CarController does not spawn a Sphere per lidar hit"

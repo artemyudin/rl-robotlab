@@ -36,13 +36,12 @@ Creates a procedure under `skills/<name>/SKILL.md` indexed by the agent bridge
 
 **4. Write 1–2 benchmark cases in `skills/<name>/bench/*.yaml`.**
 - Follow existing `bench/` YAML structure: `case`, `request` (realistic user prompt), `start` (preconditions/robot/files), `intended` or `expected_*` invariants, and concrete `checks` (observable tool calls, file/test/API assertions, and at least one common pitfall).
-- Note at the top that cases run by hand until the Phase 2d `skill_bench` runner exists.
 
 **5. Wire index, docs and tests, then verify.**
 - Update `skills/README.md` (status + benchmark summary), `docs/self-improvement-loop-plan.md` (`## Skills` table and built note), `.cursor/rules/skills.mdc` (Cursor always-apply index), and `README.md` skill lists if applicable.
 - Add an assertion in `agent/test/skills.test.js` confirming `skillLines()` lists the new skill.
 - If a specific `mcp/console/src/tools/*.js` tool is the skill's primary entry point, add a short `(see skills/<name>/SKILL.md)` pointer in its description so Cursor discovers it too.
-- Run `node --test agent/test/skills.test.js`, parse every `bench/*.yaml` with `yaml.safe_load`, and walk through at least one bench case against the live tools/repo to confirm every referenced path, tool and flag works.
+- Run `check_skill` (or `node --test agent/test/skills.test.js agent/test/skill_bench.test.js`) and `bench_skill` on the new `bench/*.yaml` cases to confirm every referenced path, tool, YAML file and case workflow passes.
 
 ## Rules
 

@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I make friends — Robot Bazaar, lab, god mode</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gruppo&display=swap">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #142834;
+    --panel: rgba(16, 18, 24, .55);
+    --line: rgba(240, 244, 244, .16);
+    --text: #f0f4f4;
+    --muted: #b7c2c4;
+    --l1: #8ec9d4;
+    --l2: #f0f4f4;
+    --l0: #e0b4cc;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; color: var(--text);
+    font-family: "Segoe UI", Helvetica, Arial, sans-serif;
+    background:
+      radial-gradient(120% 80% at 18% 42%, #1d303a 0%, transparent 55%),
+      radial-gradient(90% 70% at 88% 38%, #2b1d2e 0%, transparent 52%),
+      linear-gradient(160deg, #142834 0%, #1a1625 58%, #1c191e 100%);
+  }
+  .deck { height: 100%; }
+  .slide { display: none; height: 100%; padding: 28px 36px 64px; }
+  .slide.on { display: grid; grid-template-rows: auto 1fr; gap: 18px; }
+  .kicker { margin: 0; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  h1 { margin: 4px 0 0; font-size: 32px; font-weight: 650; letter-spacing: -0.02em; }
+  .sub { margin: 8px 0 0; max-width: 62rem; color: var(--muted); font-size: 16px; line-height: 1.45; }
+  .body { min-height: 0; }
+  .split { display: grid; grid-template-columns: 1.1fr .9fr; gap: 22px; height: 100%; min-height: 0; }
+  .split.even { grid-template-columns: 1fr 1fr; }
+  .frame { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-height: 0; display: flex; flex-direction: column; }
+  .frame img, .frame video { width: 100%; height: 100%; object-fit: cover; display: block; background: transparent; }
+  .frame.contain img { object-fit: contain; }
+  figcaption, .note { color: var(--muted); font-size: 12px; line-height: 1.4; padding: 8px 12px; }
+  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; height: 100%; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 16px 18px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .card h2 { margin: 0; font-size: 18px; }
+  .card p, .card li { color: var(--muted); font-size: 14px; line-height: 1.4; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .tag { align-self: flex-start; font-size: 12px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+  .tag.l1 { color: var(--l1); }
+  .tag.l2 { color: var(--l2); }
+  .tag.l0 { color: var(--l0); }
+  .stations { display: grid; grid-template-columns: 1.4fr 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 10px; height: 100%; }
+  .station { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: rgba(12, 14, 18, .35); min-height: 0; }
+  .station.wide { grid-row: 1 / span 2; }
+  .station img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .station .meta { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px; background: rgba(20, 22, 28, .82); display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .station .meta span { color: var(--muted); }
+  .journey { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-content: start; }
+  .step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .step b { display: block; font-size: 13px; color: var(--l1); margin-bottom: 6px; }
+  .step p { margin: 0; color: var(--text); font-size: 15px; line-height: 1.4; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; height: 100%; }
+  .row3 figure { margin: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: rgba(20, 22, 28, .88); border-top: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--text); font-size: 13px; letter-spacing: .14em; text-transform: lowercase; }
+  .brand img { height: 28px; width: 28px; border-radius: 6px; display: block; }
+  .bar button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .bar .count { color: var(--muted); font-size: 13px; min-width: 4.5rem; }
+  .dots { display: flex; gap: 6px; flex: 1; }
+  .dots button { width: 8px; height: 8px; padding: 0; border-radius: 99px; background: rgba(240, 244, 244, .28); border: 0; }
+  .dots button.on { background: var(--text); }
+  .list { margin: 0; padding-left: 18px; }
+  .list li { margin: 6px 0; line-height: 1.4; }
+  .list li span { color: var(--muted); }
+  .slide.home.on { display: flex; padding: 14px 18px 60px; }
+  .site {
+    flex: 1; min-height: 0; width: 100%;
+    display: flex; flex-direction: column;
+    border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+    background: rgba(12, 14, 18, .28);
+  }
+  .site-nav {
+    display: flex; align-items: center; gap: 22px;
+    padding: 16px 16px 12px; border-bottom: 1px solid var(--line);
+  }
+  .lockup { display: flex; align-items: center; gap: 10px; margin-right: auto; color: var(--text); text-decoration: none; }
+  .lockup img { height: 42px; width: 42px; border-radius: 9px; display: block; }
+  .wordmark {
+    font-family: Gruppo, "Segoe UI", sans-serif;
+    font-size: 26px; letter-spacing: .16em; font-weight: 400; line-height: 1.45;
+    color: var(--text);
+  }
+  .idot { position: relative; display: inline-block; letter-spacing: 0; }
+  .tittle {
+    position: absolute; left: 50%; top: 10px;
+    transform: translateX(-50%);
+    font-family: "Segoe UI Symbol", "Segoe UI", sans-serif;
+    font-size: 8.4px; line-height: 1; letter-spacing: 0; color: #f2b7d0;
+  }
+  .site-nav a.nav {
+    color: var(--muted); text-decoration: none; font-size: 14px;
+  }
+  .site-nav a.nav.on { color: var(--text); }
+  .signin {
+    margin-left: 8px; background: transparent; color: var(--text);
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px;
+  }
+  .explore .site-nav { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+  .explore .lockup { margin-right: 0; }
+  .nav-actions { justify-self: end; display: flex; align-items: center; gap: 8px; }
+  .tabs {
+    display: flex; align-items: center; gap: 2px; padding: 3px;
+    border: 1px solid var(--line); border-radius: 12px; background: rgba(12, 14, 18, .35);
+  }
+  .tabs a {
+    color: var(--muted); text-decoration: none; font-size: 13px;
+    padding: 6px 10px; border-radius: 9px;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .tabs a.on { background: var(--text); color: #142834; }
+  .tabs .count {
+    font-size: 11px; padding: 0 5px; border-radius: 6px;
+    background: rgba(20, 40, 52, .18);
+  }
+  .tabs a.on .count { background: rgba(20, 40, 52, .12); color: #142834; }
+  .share {
+    background: var(--l1); color: #142834; border: 0; border-radius: 10px;
+    padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 650;
+  }
+  .cart {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px;
+    color: var(--text); font-size: 13px; background: rgba(12, 14, 18, .28);
+  }
+  .cart b { color: var(--l1); font-weight: 650; }
+  .tools { display: flex; gap: 10px; align-items: center; padding: 10px 14px 0; }
+  .search {
+    flex: 1; border: 1px solid var(--line); border-radius: 999px;
+    background: rgba(12, 14, 18, .35); color: var(--muted);
+    padding: 8px 14px; font-size: 13px;
+  }
+  .shelf-chip {
+    display: inline-flex; align-items: center; gap: 8px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px;
+    color: var(--muted); font-size: 12px; white-space: nowrap;
+    background: rgba(12, 14, 18, .28);
+  }
+  .shelf-chip i {
+    width: 7px; height: 7px; border-radius: 99px; background: #9ddeb5; display: block;
+  }
+  .shelf-chip b { color: #9ddeb5; font-weight: 650; }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 14px; }
+  .pill {
+    border: 1px solid var(--line); background: rgba(12, 14, 18, .28);
+    color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 12px;
+  }
+  .pill.on { background: var(--l1); color: #142834; border-color: transparent; font-weight: 650; }
+  .feed {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 0 8px 0 0;
+  }
+  .feed::-webkit-scrollbar { width: 8px; }
+  .feed::-webkit-scrollbar-thumb { background: rgba(240, 244, 244, .28); border-radius: 99px; }
+  .pins { columns: 4; column-gap: 12px; padding: 0 14px 18px; }
+  .pin { break-inside: avoid; margin: 0 0 14px; }
+  .pin-media {
+    position: relative; border-radius: 14px; overflow: hidden;
+    border: 1px solid var(--line); background: rgba(12, 14, 18, .35);
+  }
+  .pin-media.s { aspect-ratio: 1; }
+  .pin-media.m { aspect-ratio: 4 / 5; }
+  .pin-media.t { aspect-ratio: 3 / 4; }
+  .pin-media.w { aspect-ratio: 4 / 3; }
+  .pin-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pin-flag {
+    position: absolute; right: 8px; top: 8px;
+    font-size: 11px; color: var(--l1); background: rgba(12, 14, 18, .72);
+    border-radius: 999px; padding: 2px 8px;
+  }
+  .pin-cap { display: flex; justify-content: space-between; gap: 8px; padding: 6px 2px 0; }
+  .pin-cap b { display: block; font-size: 13px; font-weight: 650; }
+  .maker { color: var(--muted); font-size: 12px; }
+  .ready { color: #9ddeb5; font-size: 11px; white-space: nowrap; }
+  .miss { color: var(--l0); font-size: 11px; white-space: nowrap; }
+  .shops {
+    flex: 1; min-height: 0; overflow: auto;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 12px 14px 14px;
+  }
+  .shop {
+    border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+    background: rgba(12, 14, 18, .35); display: flex; flex-direction: column; min-height: 0;
+  }
+  .shop img { width: 100%; height: 140px; object-fit: cover; display: block; }
+  .shop .pad { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .shop b { font-size: 15px; }
+  .shop span { color: var(--muted); font-size: 13px; line-height: 1.35; }
+  .site-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.2fr .8fr; gap: 12px; padding: 12px; }
+  .site-body .stations { height: auto; min-height: 0; }
+  .proposal {
+    border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+    background: rgba(12, 14, 18, .35); display: flex; flex-direction: column; gap: 6px;
+  }
+  .proposal b { font-size: 15px; }
+  .proposal span { color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .ops {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px;
+  }
+  .floor {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: 1.45fr 1fr 1fr; grid-template-rows: 1fr 1fr;
+    gap: 10px; padding: 12px;
+  }
+  .hours { margin-left: 4px; color: var(--l1); font-size: 13px; letter-spacing: .04em; }
+  .who {
+    color: var(--text); font-size: 13px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px;
+  }
+  .lab {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: 1.35fr .85fr; gap: 12px; padding: 12px;
+  }
+  .lab-main { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .lab-kicker { margin: 0; color: var(--muted); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  .lab-main h2 { margin: 0; font-size: 18px; font-weight: 650; }
+  .lab-main .station { flex: 1; min-height: 0; }
+  .lab-main .station img { width: 100%; height: 100%; object-fit: cover; }
+  .lab-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .job {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .job b { font-size: 14px; font-weight: 650; }
+  .job span { color: var(--muted); font-size: 13px; line-height: 1.35; }
+  .chip { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--l2); }
+  .chip.draft { color: var(--muted); }
+  .stages {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; padding: 12px;
+    align-items: start;
+  }
+  .stage {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 14px 16px; display: flex; flex-direction: column; gap: 8px; min-height: 0;
+  }
+  .stage .tag { margin-bottom: 2px; }
+  .stage h2 { margin: 0; font-size: 18px; }
+  .stage p, .stage li { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.4; }
+  .stage ul { margin: 0; padding-left: 18px; }
+  .stage li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+<section class="slide home">
+  <div class="site explore">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <div class="tabs">
+        <a class="on">Explore</a>
+        <a>Workshop <span class="count">5</span></a>
+        <a>Challenges</a>
+        <a>Shops</a>
+      </div>
+      <div class="nav-actions">
+        <button class="share" type="button">Share a friend</button>
+        <span class="cart">Cart <b>0</b></span>
+      </div>
+    </nav>
+    <div class="tools">
+      <div class="search">Search robots, mods, parts, or workshops</div>
+      <div class="shelf-chip"><i></i>Fits your shelf · <b>1</b> ready to build</div>
+    </div>
+    <div class="pills">
+      <span class="pill on">All</span>
+      <span class="pill">Saved</span>
+      <span class="pill">Ready to build</span>
+      <span class="pill">Cars</span>
+      <span class="pill">Walkers</span>
+      <span class="pill">Has a sim</span>
+    </div>
+    <div class="feed">
+    <div class="pins">
+      <article class="pin">
+        <div class="pin-media t">
+          <img src="../images/jetracer-mujoco-2500.gif" alt="JetRacer MuJoCo eval">
+          <span class="pin-flag">Sim</span>
+        </div>
+        <div class="pin-cap"><div><b>JetRacer</b><span class="maker">frenb</span></div><span class="ready">Ready</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media w">
+          <img src="../images/progress/go1-0-to-9997.gif" alt="Go1 training reel">
+        </div>
+        <div class="pin-cap"><div><b>Go1</b><span class="maker">new kit</span></div><span class="miss">+$48</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media m">
+          <img src="../images/progress/g1-0-to-7998.gif" alt="G1 training reel">
+          <span class="pin-flag">Sim</span>
+        </div>
+        <div class="pin-cap"><div><b>G1</b><span class="maker">ada</span></div><span class="ready">Ready</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media s">
+          <img src="../images/progress/openbeni-jump-0-to-19499.gif" alt="OpenBeni jump reel">
+        </div>
+        <div class="pin-cap"><div><b>OpenBeni</b><span class="maker">jun</span></div><span class="miss">+$22</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media t">
+          <img src="../images/progress/microduck-0-to-1999.gif" alt="MicroDuck training reel">
+        </div>
+        <div class="pin-cap"><div><b>MicroDuck</b><span class="maker">generated</span></div><span class="ready">Ready</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media w">
+          <img src="../images/progress/tron1-0-to-11996.gif" alt="Tron1 training reel">
+        </div>
+        <div class="pin-cap"><div><b>Tron1</b><span class="maker">ada</span></div><span class="miss">+$36</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media m">
+          <img src="../images/progress/qmini-0-to-13995.gif" alt="Qmini training reel">
+          <span class="pin-flag">Sim</span>
+        </div>
+        <div class="pin-cap"><div><b>Qmini</b><span class="maker">frenb</span></div><span class="ready">Ready</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media s">
+          <img src="../images/progress/pupper-0-to-4498.gif" alt="Pupper training reel">
+        </div>
+        <div class="pin-cap"><div><b>Pupper</b><span class="maker">jun</span></div><span class="miss">+$15</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media t">
+          <img src="../images/progress/aliengo-0-to-499.gif" alt="Aliengo training reel">
+        </div>
+        <div class="pin-cap"><div><b>Aliengo</b><span class="maker">ada</span></div><span class="ready">Ready</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media w">
+          <img src="../images/progress/openbeni-walk-0-to-3999.gif" alt="OpenBeni walk reel">
+          <span class="pin-flag">Sim</span>
+        </div>
+        <div class="pin-cap"><div><b>OpenBeni walk</b><span class="maker">frenb</span></div><span class="miss">+$9</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media m">
+          <img src="../images/jetracer-mujoco-2500.gif" alt="JetRacer on the W-course">
+        </div>
+        <div class="pin-cap"><div><b>W-course</b><span class="maker">frenb</span></div><span class="ready">Ready</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media s">
+          <img src="../images/progress/g1-0-to-7998.gif" alt="G1 shell">
+        </div>
+        <div class="pin-cap"><div><b>G1 shell</b><span class="maker">ada</span></div><span class="miss">+$64</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media t">
+          <img src="../images/progress/go1-0-to-9997.gif" alt="Go1 night reel">
+        </div>
+        <div class="pin-cap"><div><b>Go1 night</b><span class="maker">jun</span></div><span class="ready">Ready</span></div>
+      </article>
+      <article class="pin">
+        <div class="pin-media w">
+          <img src="../images/progress/qmini-0-to-13995.gif" alt="Qmini kit">
+        </div>
+        <div class="pin-cap"><div><b>Qmini kit</b><span class="maker">new kit</span></div><span class="miss">+$28</span></div>
+      </article>
+    </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Access</p>
+    <h1>Who is on which floor</h1>
+    <p class="sub">Visitors start on the Robot Bazaar. Sign-in with two-factor authentication opens the lab. God mode is the owner’s account alone, on a separate gate.</p>
+  </header>
+  <div class="body cols">
+    <article class="card">
+      <span class="tag l1">Level 1</span>
+      <h2>Robot Bazaar</h2>
+      <p>No account. The Robot Bazaar is a line of workshops. Each workshop is a row of stations, and each station holds one robot.</p>
+      <ul>
+        <li>Walk anyone’s workshop</li>
+        <li>Star clips, robots, behaviors</li>
+        <li>Drive a published policy</li>
+        <li>Read and post a guest score</li>
+        <li>Read a build log and its kit</li>
+      </ul>
+    </article>
+    <article class="card">
+      <span class="tag l2">Level 2</span>
+      <h2>Your lab</h2>
+      <p>Standard sign-in, multi-factor required. Every write is yours: roster, gyms, rewards, curricula, accessories, jobs, hours.</p>
+      <ul>
+        <li>Your lab on I make friends, filtered to you</li>
+        <li>Publish a robot into a station</li>
+        <li>Card on file, prepaid GPU hours</li>
+        <li>Shelf, kit, build log, sim to real</li>
+      </ul>
+    </article>
+    <article class="card">
+      <span class="tag l0">Level 0</span>
+      <h2>God mode</h2>
+      <p>The owner’s account alone. Change the Robot Bazaar, any workshop, and the cluster. Step-up multi-factor. Audit every cross-tenant action.</p>
+      <ul>
+        <li>Moderate stations and listings</li>
+        <li>Comp hours, refund, impersonate</li>
+        <li>SMART-E can edit the production tree</li>
+        <li>Host and queue controls</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Journey · visitor</p>
+    <h1>Walk someone else’s workshop, then go home and beat it</h1>
+    <p class="sub">Same social loop as a visit in Tiny Zoo or Game of War. On the Robot Bazaar the visit is a workshop. The one-up spends GPU time in your sandbox, after you sign in.</p>
+  </header>
+  <div class="body journey">
+    <div class="step"><b>01 · Level 1</b><p>Land on the Robot Bazaar. Stations are already moving.</p></div>
+    <div class="step"><b>02 · Level 1</b><p>Open a workshop. Stand in a station. Star the robot.</p></div>
+    <div class="step"><b>03 · Level 1</b><p>Drive their published policy. A guest score hits the board.</p></div>
+    <div class="step"><b>04 · Level 2</b><p>Sign in, two-factor authentication, and transfer it to your workshop.</p></div>
+    <div class="step"><b>05 · Level 2</b><p>Put a card down. The job debits your hours.</p></div>
+    <div class="step"><b>06 · Level 2</b><p>Publish the robot. It takes a station in your workshop.</p></div>
+    <div class="step"><b>07 · Level 1</b><p>The board they just left now lists your run under your name.</p></div>
+    <div class="step"><b>08 · Level 0</b><p>The owner’s account fixes a station or a charge across the bazaar.</p></div>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site explore">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <div class="tabs">
+        <a>Explore</a>
+        <a class="on">Workshop <span class="count">5</span></a>
+        <a>Challenges</a>
+        <a>Shops</a>
+      </div>
+      <div class="nav-actions">
+        <button class="share" type="button">Share a friend</button>
+        <span class="cart">Cart <b>0</b></span>
+      </div>
+    </nav>
+    <div class="tools">
+      <div class="search">Search workshops by maker or robot</div>
+      <div class="shelf-chip"><i></i>Live workshops · <b>12</b></div>
+    </div>
+    <div class="shops">
+      <article class="shop">
+        <img src="../images/jetracer-mujoco-2500.gif" alt="frenb workshop">
+        <div class="pad"><b>frenb’s workshop</b><span>3 stations · JetRacer, Qmini, MicroDuck</span><span class="ready">★ 1,204</span></div>
+      </article>
+      <article class="shop">
+        <img src="../images/progress/g1-0-to-7998.gif" alt="ada workshop">
+        <div class="pad"><b>ada’s workshop</b><span>4 stations · G1, Aliengo, Pupper, Tron1</span><span class="ready">★ 640</span></div>
+      </article>
+      <article class="shop">
+        <img src="../images/progress/openbeni-jump-0-to-19499.gif" alt="jun workshop">
+        <div class="pad"><b>jun’s workshop</b><span>2 stations · OpenBeni, Go1 kit</span><span class="miss">club open</span></div>
+      </article>
+      <article class="shop">
+        <img src="../images/progress/go1-0-to-9997.gif" alt="new kit workshop">
+        <div class="pad"><b>new kit</b><span>1 station · Go1 prebuilt listing</span><span class="miss">+$48 BOM</span></div>
+      </article>
+      <article class="shop">
+        <img src="../images/progress/microduck-0-to-1999.gif" alt="generated workshop">
+        <div class="pad"><b>generated</b><span>1 station · MicroDuck from public clips</span><span class="ready">Ready</span></div>
+      </article>
+      <article class="shop">
+        <img src="../images/progress/tron1-0-to-11996.gif" alt="ada club">
+        <div class="pad"><b>ada · club</b><span>Premium logs and STL drops</span><span class="ready">subscribe</span></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Level 1 · network</p>
+    <h1>More members, more assets, a stronger reason to join</h1>
+    <p class="sub">People publish what they already make in the lab. The next person forks a copy into their own sandbox, trains or builds on it, and publishes the variant. The original is untouched. Fork count sits beside stars.</p>
+  </header>
+  <div class="body split">
+    <div class="journey" style="grid-template-columns: 1fr 1fr;">
+      <div class="step"><b>01 · Publish</b><p>A demonstration, model, reward, curriculum, or gym leaves the sandbox.</p></div>
+      <div class="step"><b>02 · Find</b><p>A visitor stars the robot. The station shows how many workshops have forked it.</p></div>
+      <div class="step"><b>03 · Fork</b><p>Sign-in copies it under their user id. Their job starts from that copy.</p></div>
+      <div class="step"><b>04 · Publish again</b><p>Their variant joins the catalog. The library is larger than the one they found.</p></div>
+    </div>
+    <div class="frame" style="padding: 8px 8px 0; overflow: auto;">
+      <table>
+        <thead><tr><th>Crowd-sourced asset</th><th>What the next member skips</th></tr></thead>
+        <tbody>
+          <tr><td>Video demonstrations</td><td>Training from a blank policy</td></tr>
+          <tr><td>3D models</td><td>Modeling the body, prop, or shell</td></tr>
+          <tr><td>Reward designs</td><td>A thousand iterations of falling over</td></tr>
+          <tr><td>Curricula</td><td>Inventing stand, then walk, then rough</td></tr>
+          <tr><td>Gyms and eval suites</td><td>A course and a yardstick for the board</td></tr>
+          <tr><td>Behaviors and experiment recipes</td><td>A policy and the settings that learned it</td></tr>
+          <tr><td>Skills and weakness maps</td><td>Rediscovering the gates that already fail</td></tr>
+          <tr><td>Sim-to-real notes, sensor contracts</td><td>The gap the previous owner already measured</td></tr>
+          <tr><td>Parts, packs, failure reels</td><td>A shell, a look, or a crash someone already caught</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <div class="tabs">
+        <a>Explore</a>
+        <a class="on">Workshop</a>
+        <a>Challenges</a>
+        <a>Shops</a>
+      </div>
+      <div class="nav-actions">
+        <button class="signin" type="button">Transfer to your workshop</button>
+      </div>
+    </nav>
+    <div class="site-body">
+      <div class="stations" style="grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr;">
+        <div class="station"><img src="../images/progress/aliengo-0-to-499.gif" alt="Aliengo reel"><div class="meta"><b>Aliengo · walk</b><span>behavior</span></div></div>
+        <div class="station"><img src="../images/progress/pupper-0-to-4498.gif" alt="Pupper reel"><div class="meta"><b>Pupper</b><span>clip</span></div></div>
+        <div class="station"><img src="../images/progress/qmini-0-to-13995.gif" alt="Qmini reel"><div class="meta"><b>Qmini</b><span>gym</span></div></div>
+        <div class="station"><img src="../images/progress/tron1-0-to-11996.gif" alt="Tron1 reel"><div class="meta"><b>Tron1</b><span>interactive</span></div></div>
+      </div>
+      <aside class="lab-side">
+        <div class="job">
+          <b>ada’s workshop</b>
+          <span>Four robots, two gyms, one interactive course. Stars on the clips, not on private drafts.</span>
+        </div>
+        <div class="job">
+          <b>Drive</b>
+          <span>Opens the published policy. Guest score hits the board.</span>
+        </div>
+        <div class="job">
+          <b>Transfer it to your workshop</b>
+          <span>Sign-in. The owner’s reward, queue, and hours stay in Level 2.</span>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Level 1 · mock</p>
+    <h1>Control the robot, then look at the board</h1>
+    <p class="sub">Play is ephemeral: a published checkpoint, a guest score, no TRAIN job. The track view is the insights crash map we already ship. The lap is the SAC clip.</p>
+  </header>
+  <div class="body split even">
+    <figure class="frame">
+      <img src="../images/sac-lap.gif" alt="Car completing a lap in simulation">
+      <figcaption>docs/images/sac-lap.gif — the station plays this robot’s published policy.</figcaption>
+    </figure>
+    <figure class="frame contain">
+      <img src="../images/insights-crash-map.png" alt="Track weakness map with numbered gates">
+      <figcaption>docs/images/insights-crash-map.png — visitors see the public course. The owner’s full insights stay in the lab.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <div class="tabs">
+        <a>Explore</a>
+        <a>Workshop</a>
+        <a class="on">Challenges</a>
+        <a>Shops</a>
+      </div>
+      <div class="nav-actions"><button class="signin" type="button">Sign in</button></div>
+    </nav>
+    <div class="site-body">
+      <div class="frame" style="padding: 8px 8px 0; min-height: 0;">
+        <table>
+          <thead><tr><th>Gym · donut</th><th>Who</th><th>Lap</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>frenb</td><td>18.4 s</td></tr>
+            <tr><td>2</td><td>ada</td><td>19.1 s</td></tr>
+            <tr><td>3</td><td>guest</td><td>21.6 s</td></tr>
+            <tr><td>4</td><td>jun</td><td>22.0 s</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Boards are how workshops one-up each other. Guest rows come from play.</p>
+      </div>
+      <aside class="lab-side">
+        <div class="job">
+          <b>OpenBeni · the kit</b>
+          <span>Motors, bearings, board. One click buys that bill.</span>
+        </div>
+        <div class="job">
+          <b>G1 · build log</b>
+          <span>You have 11 of 14. The listing shows the missing lines.</span>
+        </div>
+        <div class="job">
+          <b>Paying is Level 2</b>
+          <span>The listing is public. The order is not.</span>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">The door</p>
+    <h1>Level 2 starts at sign-in with two-factor authentication</h1>
+    <p class="sub">GitHub is the first provider. The GitHub account must have two-factor authentication on. Later providers use an OIDC multi-factor claim. A password alone stays on Level 1.</p>
+  </header>
+  <div class="body cols">
+    <article class="card">
+      <span class="tag l1">Still public</span>
+      <h2>Before the session</h2>
+      <p>The Robot Bazaar, workshops, stations, stars, clips, guest play, listings, leaderboards.</p>
+    </article>
+    <article class="card">
+      <span class="tag l2">Session required</span>
+      <h2>Two-Factor Authentication</h2>
+      <p>Fork, train, edit rewards, publish, buy hours, order hardware, talk to SMART-E.</p>
+    </article>
+    <article class="card">
+      <span class="tag l0">Not this door</span>
+      <h2>God mode</h2>
+      <p>The owner’s account, on a separate host or /ops, with step-up multi-factor. The same person can also have an ordinary lab on Level 2.</p>
+    </article>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <a class="nav on">Workshop</a>
+      <a class="nav">Runs</a>
+      <a class="nav">Models</a>
+      <a class="nav">Design</a>
+      <a class="nav">Insights</a>
+      <span class="hours">42.5 h</span>
+      <span class="who">frenb</span>
+    </nav>
+    <div class="lab">
+      <div class="lab-main">
+        <p class="lab-kicker">Your lab</p>
+        <h2>Your stations</h2>
+        <a class="station">
+          <img src="../images/jetracer-mujoco-2500.gif" alt="JetRacer MuJoCo eval">
+          <div class="meta"><b>jetracer · station 1</b><span class="chip">Published</span></div>
+        </a>
+      </div>
+      <aside class="lab-side">
+        <div class="job">
+          <b>TRAIN · jetracer</b>
+          <span>Running. 2,500 / 4,000. This job debits your hours.</span>
+        </div>
+        <div class="job">
+          <b>EVAL · W-course</b>
+          <span>Passed. Publish puts the robot in a station on the bazaar.</span>
+        </div>
+        <div class="job">
+          <b>reward · goal-count</b>
+          <span class="chip draft">Draft</span>
+          <span>Stays in this sandbox. Other members cannot open it.</span>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <a class="nav">Workshop</a>
+      <a class="nav">Runs</a>
+      <a class="nav">Models</a>
+      <a class="nav on">Design</a>
+      <a class="nav">Insights</a>
+      <span class="hours">42.5 h</span>
+      <span class="who">frenb</span>
+    </nav>
+    <div class="stages">
+      <article class="stage">
+        <span class="tag l2">Design</span>
+        <h2>Reward and gym</h2>
+        <ul>
+          <li>W-course, yours</li>
+          <li>goal-count-speed, Draft</li>
+          <li>Lint before it can train</li>
+        </ul>
+        <p>Nothing here is visible on the bazaar.</p>
+      </article>
+      <article class="stage">
+        <span class="tag l1">Train</span>
+        <h2>Your queue</h2>
+        <ul>
+          <li>TRAIN · jetracer · running</li>
+          <li>2,500 / 4,000</li>
+          <li>42.5 h → reserved, then settled</li>
+        </ul>
+        <p>The job stops at zero hours.</p>
+      </article>
+      <article class="stage">
+        <span class="tag l0">Evaluate</span>
+        <h2>The publish gate</h2>
+        <ul>
+          <li>Eval passed on this gym</li>
+          <li>Publish fills station 1</li>
+          <li>Unpublish empties the station</li>
+        </ul>
+        <p>The copy in your lab stays either way.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Level 2 · new on the same sandbox</p>
+    <h1>Skins, armor, and a public loadout</h1>
+    <p class="sub">Workshop → Station → Robot → Locker → Shelf. The locker is the Fortnite-style loadout on that robot. The shelf under it is the parts you already own.</p>
+  </header>
+  <div class="body split">
+    <figure class="frame"><img src="../images/progress/go1-0-to-9997.gif" alt="Go1 standing in the gym"><figcaption>The published robot wears one cosmetic loadout from its locker. Visitors see that look when they drive it.</figcaption></figure>
+    <article class="card">
+      <span class="tag l2">Locker, then shelf</span>
+      <h2>Two kinds of part</h2>
+      <ul>
+        <li>Cosmetic: hat, skin, armor look. Observation and reward stay put.</li>
+        <li>Physics: mass, collision, a new action. Policies go stale until you retrain.</li>
+        <li>Publish the loadout with the robot. Drafts stay off the Robot Bazaar.</li>
+        <li>The shelf shows which locker mods fit the parts you own.</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Level 2 · later</p>
+    <h1>The log, the kit, and what you already own</h1>
+    <p class="sub">A card on file, prepaid hours. The build log stays the story. The listing is the buy: that bill of materials, the prebuilt machine, or the instructions. Your shelf shows which community mods fit the robot and the parts you have. Once the hardware is paired, the station can play the real recording, and a skill ranks the observation gap.</p>
+  </header>
+  <div class="body cols">
+    <article class="card">
+      <span class="tag l1">On the station</span>
+      <h2>Build log</h2>
+      <ul>
+        <li>Updates, the print, the motor, what it did this week</li>
+        <li>Feedback from other members</li>
+        <li>Invited people can append. The queue stays yours</li>
+      </ul>
+    </article>
+    <article class="card">
+      <span class="tag l2">One click</span>
+      <h2>The kit</h2>
+      <ul>
+        <li>The same motors, bearings, and board the design names</li>
+        <li>Or the prebuilt machine, or a supplier print for the missing lines</li>
+        <li>Premium instructions are their own line on the listing</li>
+      </ul>
+    </article>
+    <article class="card">
+      <span class="tag l2">After the locker</span>
+      <h2>Your shelf</h2>
+      <ul>
+        <li>Paired robots and parts you marked owned</li>
+        <li>Feeds which locker mods and kits you can build</li>
+        <li>A bill shows the lines you still need</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <div class="tabs">
+        <a>Explore</a>
+        <a>Workshop</a>
+        <a class="on">Challenges</a>
+        <a>Shops</a>
+      </div>
+      <div class="nav-actions"><button class="share" type="button">Enter your build</button></div>
+    </nav>
+    <div class="ops">
+      <article class="proposal">
+        <span class="tag l0">Level 0 opens it</span>
+        <b>Best printed shell on a JetRacer you own</b>
+        <span>A theme the shelf can understand. Eleven days left. Winners get featured workshop placement.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l2">A published station</span>
+        <b>The entry</b>
+        <span>The build log and the kit travel with the station. Training still debits that member’s hours.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l1">Level 1</span>
+        <b>The gallery</b>
+        <span>Entries stay on the floor while the contest is open. Awards stay up after it closes.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l2">Club</span>
+        <b>Paid layer on a workshop</b>
+        <span>New logs, premium instructions, contest entry. The workshop itself stays public.</span>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <a class="nav">Workshop</a>
+      <a class="nav">Runs</a>
+      <a class="nav">Models</a>
+      <a class="nav">Design</a>
+      <a class="nav on">Lab</a>
+      <span class="hours">42.5 h</span>
+      <span class="who">frenb</span>
+    </nav>
+    <div class="ops">
+      <article class="proposal">
+        <span class="tag l2">Proposal</span>
+        <b>Compare goal-count-speed vs goal-count</b>
+        <span>SMART-E read your rewards and the W-course weakness map. It wants three seeds on your hours.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l1">Your call</span>
+        <b>Approve opens a branch in this sandbox</b>
+        <span>The run is yours. The agent does not edit the production tree. That tool set is Level 0.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l2">Skills</span>
+        <b>Uses your published procedures</b>
+        <span>Reward lint, sim-to-real gap, curriculum gates already in this workshop.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l0">Not here</span>
+        <b>No write on another member’s lab</b>
+        <span>God-mode SMART-E keeps edit_file and run_command on the tree.</span>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Level 2 · proposals</p>
+    <h1>More to build on the same sandbox</h1>
+    <p class="sub">Each of these stays inside one member’s account. None of them grant a write on someone else’s lab.</p>
+  </header>
+  <div class="body" style="overflow: auto;">
+    <ol class="list">
+      <li><b>Publishing controls.</b> <span>Draft or Published, Publish, Unpublish, View on the Robot Bazaar, and Fork. Publishing a robot fills a station. A fork is your copy.</span></li>
+      <li><b>Pull requests.</b> <span>Open pull request on a skill, imported robot, or SMART-E change. Status is Draft, Open, Merged, or Closed. Review merges it. It does not fill a station.</span></li>
+      <li><b>Fork to beat.</b> <span>From a public row, copy that gym and reward into your lab and open launch.</span></li>
+      <li><b>Challenge notice.</b> <span>When a published score passes yours, the lab tells you. You answer with a fork.</span></li>
+      <li><b>Demo capture.</b> <span>A take you drive in the gym becomes a demo on your design page.</span></li>
+      <li><b>Publish gate.</b> <span>Publish on a behavior stays off until an eval exists on that gym.</span></li>
+      <li><b>Version history.</b> <span>Roll a reward, curriculum, or loadout back to the previous public revision.</span></li>
+      <li><b>Hardware camera.</b> <span>After pairing, optionally publish the physical camera and the real-robot recording on that station.</span></li>
+      <li><b>Build log and listing.</b> <span>The log is the story. The listing is the bill, the prebuilt machine, or the instructions. Each links to the other.</span></li>
+      <li><b>Locker, then shelf.</b> <span>Locker is the loadout on the robot. Shelf is the parts you own that feed it.</span></li>
+      <li><b>Club.</b> <span>A paid layer on your workshop: new logs, premium instructions, contest entry.</span></li>
+      <li><b>Contest entry.</b> <span>Submit a published station to a theme the owner opened. The gallery is on the bazaar.</span></li>
+      <li><b>Hours ledger.</b> <span>Estimate, reserve, settle, receipt. Launch shows the balance.</span></li>
+      <li><b>Your quotas.</b> <span>Concurrent GPUs and hours per job, under a ceiling Level 0 sets.</span></li>
+      <li><b>Private skill drafts.</b> <span>Stars and forks apply to the published revision.</span></li>
+      <li><b>Marked physics slot.</b> <span>Visitors can tell a skin from a robot whose dynamics changed.</span></li>
+    </ol>
+  </div>
+</section>
+
+<section class="slide home">
+  <div class="site">
+    <nav class="site-nav">
+      <a class="lockup" href="#">
+        <img src="../images/imakefriends-mark.png" alt="">
+        <span class="wordmark"><span class="idot">i<span class="tittle" aria-hidden="true">♥</span></span> make friends</span>
+      </a>
+      <a class="nav">Explore</a>
+      <a class="nav">Workshop</a>
+      <a class="nav">Challenges</a>
+      <a class="nav on">System</a>
+      <span class="who">owner</span>
+    </nav>
+    <div class="ops">
+      <article class="proposal">
+        <span class="tag l0">Bazaar</span>
+        <b>Moderate any workshop or station</b>
+        <span>Unpublish a station, feature a workshop, close a contest, refund a kit order.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l0">Lab</span>
+        <b>Open any sandbox</b>
+        <span>Comp hours, raise a quota, impersonate for support. The audit log records it.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l0">Cluster</span>
+        <b>Hosts, queue, and SMART-E</b>
+        <span>Restart a service. Let the agent edit the production tree.</span>
+      </article>
+      <article class="proposal">
+        <span class="tag l1">The door</span>
+        <b>Not on the public sign-in form</b>
+        <span>One account. Separate admin gate with step-up multi-factor.</span>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <header>
+    <p class="kicker">Rules</p>
+    <h1>What each level is allowed to change</h1>
+    <p class="sub">The Robot Bazaar ships after Level 2 writes are filtered by user id. Requirements: docs/site-levels-requirements.md.</p>
+  </header>
+  <div class="body frame" style="padding: 8px 8px 0;">
+    <table>
+      <thead><tr><th>Action</th><th>Level 1</th><th>Level 2</th><th>Level 0</th></tr></thead>
+      <tbody>
+        <tr><td>See a workshop, a station, a robot</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>Star, drive a published policy, guest score</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>Edit a roster, reward, curriculum, accessory</td><td></td><td>Own only</td><td>Any</td></tr>
+        <tr><td>Enqueue a GPU job</td><td></td><td>Own hours</td><td>Any, and comps</td></tr>
+        <tr><td>Publish or unpublish</td><td></td><td>Own workshop</td><td>Any station</td></tr>
+        <tr><td>Open a pull request</td><td></td><td>Own branch</td><td>Merge without review</td></tr>
+        <tr><td>Build log, kit, shelf, contest</td><td>Read the log and the listing. See the gallery</td><td>Own orders, own shelf, submit a station</td><td>Open a contest. Refund</td></tr>
+        <tr><td>Production tree, host, cluster</td><td></td><td></td><td>Yes</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+</div>
+<div class="bar">
+  <button type="button" id="prev">Back</button>
+  <button type="button" id="next">Next</button>
+  <span class="count" id="count"></span>
+  <div class="dots" id="dots"></div>
+  <div class="brand"><img src="../images/imakefriends-mark.png" alt="">i make friends</div>
+</div>
+<script>
+const slides = Array.from(document.querySelectorAll('.slide'));
+const dots = document.getElementById('dots');
+const count = document.getElementById('count');
+let i = Math.min(slides.length - 1, Math.max(0, (parseInt(location.hash.slice(1), 10) || 1) - 1));
+slides.forEach((_, n) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.addEventListener('click', () => show(n));
+  dots.appendChild(b);
+});
+function show(n) {
+  i = (n + slides.length) % slides.length;
+  slides.forEach((s, k) => s.classList.toggle('on', k === i));
+  Array.from(dots.children).forEach((d, k) => d.classList.toggle('on', k === i));
+  count.textContent = (i + 1) + ' / ' + slides.length;
+  history.replaceState(null, '', '#' + (i + 1));
+  slides[i].querySelectorAll('.feed, .shops').forEach((el) => { el.scrollTop = 0; });
+}
+document.getElementById('prev').addEventListener('click', () => show(i - 1));
+document.getElementById('next').addEventListener('click', () => show(i + 1));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); show(i + 1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1); }
+});
+show(i);
+</script>
+</body>
+</html>

@@ -33,16 +33,17 @@ public class MuJoCoCarDriver : MonoBehaviour
     public float mujocoTimestep = 0.005f; // matches env_cfgs.py MujocoCfg(timestep=0.005)
 
     [Header("Crash Detection")]
-    [Tooltip("When false, only body/lidar geom contacts with fences count as crashes (like mjlab wall_contact). When true, wheel-fence contacts also count.")]
-    public bool wheelFenceContactCountsAsCrash = true;
+    [Tooltip("When false, only body/lidar geom contacts with fences count as crashes (like mjlab wall_contact). When true, wheel-fence contacts also count. Default false for mjlab parity (docs/jetracer-mjlab-parity-plan.md).")]
+    public bool wheelFenceContactCountsAsCrash = false;
 
     public bool HasCrashed { get; private set; }
     public string LastCrashGeom { get; private set; }
 
     private MjScene _scene;
     private bool _eventsHooked;
-    private readonly HashSet<int> _carBodyGeomIds = new HashSet<int>();
-    private readonly HashSet<int> _carWheelGeomIds = new HashSet<int>();
+        private readonly HashSet<int> _carBodyGeomIds = new HashSet<int>();
+        private readonly HashSet<int> _carWheelGeomIds = new HashSet<int>();
+        private readonly Dictionary<int, string> _goalGeomNames = new Dictionary<int, string>();
     private readonly Dictionary<int, string> _fenceGeomNames = new Dictionary<int, string>();
 
     private float _steerCtrl;
@@ -143,6 +144,7 @@ public class MuJoCoCarDriver : MonoBehaviour
         _carBodyGeomIds.Clear();
         _carWheelGeomIds.Clear();
         _fenceGeomNames.Clear();
+        _goalGeomNames.Clear();
 
         if (baseLink != null)
         {
@@ -161,10 +163,14 @@ public class MuJoCoCarDriver : MonoBehaviour
             if (g.MujocoId < 0) continue;
             if (g.gameObject.name.Contains("Curb") || g.gameObject.name.Contains("Rail"))
                 _fenceGeomNames[g.MujocoId] = g.gameObject.name;
+            var goal = g.transform.parent != null ? g.transform.parent.gameObject : null;
+            if (goal != null && goal.name.StartsWith("Goal-"))
+                _goalGeomNames[g.MujocoId] = goal.name;
         }
 
         Debug.Log($"[MuJoCoCarDriver] Bound {_carBodyGeomIds.Count} body geoms, " +
-                  $"{_carWheelGeomIds.Count} wheel geoms, {_fenceGeomNames.Count} fence geoms.");
+                  $"{_carWheelGeomIds.Count} wheel geoms, {_fenceGeomNames.Count} fence geoms, " +
+                  $"{_goalGeomNames.Count} goal geoms.");
     }
 
     /// <summary>
@@ -188,6 +194,39 @@ public class MuJoCoCarDriver : MonoBehaviour
     public float GetForwardSpeed() => _forwardSpeed;
     public float GetAngularVelocity() => _angularSpeed;
     public Vector3 GetWorldVelocity() => _worldVelocity;
+
+    /// <summary>
+    /// PhysX (non-MuJoCo) W-course spawn from <see cref="SimController"/>:
+    /// Goal-N world position, including its y, LookAt the next goal, then
+    /// 4 units along that forward. Does not replace y with <see cref="spawnHeight"/>.
+    /// </summary>
+    public static bool TryPhysXCourseSpawn(int index, out Vector3 pos, out Quaternion rot)
+    {
+        pos = default;
+        rot = Quaternion.identity;
+        var goals = new List<GameObject>();
+        for (int i = 1; ; i++)
+        {
+            var goal = GameObject.Find("Goal-" + i);
+            if (goal == null) break;
+            goals.Add(goal);
+        }
+        if (goals.Count == 0) return false;
+
+        index = ((index % goals.Count) + goals.Count) % goals.Count;
+        var here = goals[index];
+        var next = goals[(index + 1) % goals.Count];
+        var probe = new GameObject("course-spawn-probe");
+        probe.transform.position = here.transform.position;
+        probe.transform.LookAt(next.transform);
+        rot = probe.transform.rotation;
+        pos = here.transform.position + probe.transform.forward * 4f;
+        if (Application.isPlaying)
+            Destroy(probe);
+        else
+            DestroyImmediate(probe);
+        return true;
+    }
 
     public unsafe void ResetPose(Vector3 unityPos, Quaternion unityRot)
     {
@@ -259,6 +298,7 @@ public class MuJoCoCarDriver : MonoBehaviour
     {
         if (e.model == null || e.data == null) return;
         CheckFenceContactsUnsafe(e.data);
+        CheckGoalContactsUnsafe(e.model, e.data);
         SyncWrapperTransform();
         ReadVelocityUnsafe(e.data);
     }
@@ -307,10 +347,38 @@ public class MuJoCoCarDriver : MonoBehaviour
             {
                 HasCrashed = true;
                 LastCrashGeom = fenceName;
-                Debug.LogWarning($"[CRASH] MuJoCo contact with '{fenceName}' at car pos={transform.position}");
+                // One line per crash episode (HasCrashed gates re-entry); keep
+                // it cheap — no transform.position string until needed.
+                Debug.LogWarning($"[CRASH] MuJoCo contact with '{fenceName}'");
                 return;
             }
         }
+    }
+
+    private unsafe void CheckGoalContactsUnsafe(MujocoLib.mjModel_* model, MujocoLib.mjData_* data)
+    {
+        if (model == null || data == null || _goalGeomNames.Count == 0) return;
+        var cc = GetComponent<CarController>();
+        if (cc == null) return;
+        var next = cc.GetNextGoal();
+        if (next == null) return;
+        foreach (var kv in _goalGeomNames)
+        {
+            if (kv.Value != next.name) continue;
+            if (!OverlapsCar(model, data, kv.Key)) continue;
+            cc.goalIndex++;
+            cc.UpdateGoalStates();
+            return;
+        }
+    }
+
+    private unsafe bool OverlapsCar(MujocoLib.mjModel_* model, MujocoLib.mjData_* data, int goalGeom)
+    {
+        foreach (int id in _carBodyGeomIds)
+            if (MujocoLib.mj_geomDistance(model, data, goalGeom, id, 0.05, null) <= 0.01) return true;
+        foreach (int id in _carWheelGeomIds)
+            if (MujocoLib.mj_geomDistance(model, data, goalGeom, id, 0.05, null) <= 0.01) return true;
+        return false;
     }
 
     private bool IsCarFencePair(int g1, int g2, out string fenceName)

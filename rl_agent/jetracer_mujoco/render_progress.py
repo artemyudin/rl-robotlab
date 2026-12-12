@@ -14,4 +14,8 @@ if __name__ == "__main__":
         camera=launch.CAMERA, clip_size=launch.CLIP_SIZE, clip_dir=launch.CLIP_DIR,
         default_seconds=launch.DEFAULTS["seconds_per_checkpoint"],
         register_modules=("jetracer.tasks",),
+        # Run the whole seconds_per_checkpoint through resets. Ending on the
+        # first done cut clips to 1 s once the W-course stall timeout and
+        # curb_contact ended episodes early.
+        stop_on_done=False,
     )

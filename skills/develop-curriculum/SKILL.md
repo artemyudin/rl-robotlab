@@ -26,11 +26,11 @@ and advances only when the evaluation passes all gate conditions.
 - [ ] 6. Monitor stage clips and diagnose failures
 ```
 
-**1. Check capabilities and existing baselines.** Before designing stages, call:
-- `get_curriculum_capabilities`: verify `enabled: true` for the robot (if `false`, e.g. `roboracer`, stop and say so), and read its `budget_field`, `carry`, `carry_atomic`, `carry_same_task`, `early_stop`, `gate_metrics` and `stage_settings`.
-- `list_gyms` and `list_curricula` for the robot: see valid gym ids, task ids, and any existing curricula to match conventions or avoid duplicating.
-- `get_leaderboard` / `list_models`: see what baseline scores (`mean_return`, `fall_rate`, `mean_episode_length`, `jump_*`) look like on this task and whether a promoted or baseline model already exists to start from (`init: "model:<id>"`).
-- `list_reward_designs` / `list_experiment_designs` if the stages use custom rewards or training hyperparameters.
+**1. Check capabilities and existing baselines.** In one initial parallel read batch, call ONLY:
+- `get_curriculum_capabilities`: verify `enabled: true` for the robot (if `false`, e.g. `roboracer`, stop and say so), and read its `budget_field`, `carry`, `carry_atomic`, `carry_same_task`, `early_stop`, `gate_metrics`, and `stage_settings` (never pass a `settings` key absent from `stage_settings`).
+- `list_gyms` and `list_curricula` for the robot: see valid gym ids, task ids, and existing curricula.
+- `get_leaderboard` (or `list_models`) for the robot: check baseline scores (`mean_return`, `fall_rate`, `mean_episode_length`, `jump_*`).
+- **Do not** call `list_reward_designs`, `list_experiment_designs`, `get_experiment_design_schema`, `get_model`, `get_gym`, or repo search tools unless the request explicitly asks for a custom reward, hyperparameter override, or `init: "model:<id>"` warm start. Move straight to `create_curriculum(dry_run: true)` after that initial read batch.
 
 **2. Plan the stages, carry and settings.** Respect the validator's rules (`rl_agent/curriculum/model.py`):
 - **Inheritance:** `gym`, `reward_design_id`, `experiment_design_id` and `budget` inherit from the previous stage when omitted. `settings` **merges** over the previous stage's `settings` — if an earlier stage sets e.g. `push_force_max: 40`, later stages keep `40` unless you override it. `eval` (`fallen_probability`) does **not** inherit.
@@ -52,7 +52,7 @@ Common stage patterns:
 - **Never set `mean_episode_length >= <episode_cap>`** (e.g. `>= 1000` on a 1000-step task). Because surviving episodes time out at `1000` and only falls end early, `>= 1000` requires **zero falls across all 256 eval episodes** and silently overrides a looser `fall_rate` gate (e.g. `fall_rate <= 0.05`). Use `fall_rate` directly (e.g. `<= 0.05` early, `<= 0.02` final) and keep any length guard strictly below the cap (e.g. `>= 500` early, `<= 995` or omitted on final stages).
 - Anchor `mean_return` gates to measured leaderboard/baseline values on that gym and reward design—don't guess arbitrary returns, since custom rewards change total return scale.
 
-**4. Validate with `dry_run: true`.** Always call `create_curriculum` with `dry_run: true` first. Read the returned `resolved_stages` line by line and verify:
+**4. Validate with `dry_run: true`.** Always call `create_curriculum` with `dry_run: true` first. If `dry_run` returns any validation problems, fix the stages against `get_curriculum_capabilities` and re-run `create_curriculum(dry_run: true)` until it passes (if a requested setting isn't supported by the robot's manifest, report that gap clearly). Read the returned `resolved_stages` line by line and verify:
 - every inherited `gym`, `reward_design_id`, `experiment_design_id`, and `budget` is what you intended;
 - merged `settings` didn't accidentally carry an unwanted disturbance into a later stage;
 - `carry`, `init`, `gate`, and `on_fail` match the plan.

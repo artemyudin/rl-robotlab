@@ -10,13 +10,19 @@ import mujoco
 import torch
 
 from mjlab.entity import Entity
+from mjlab.envs import mdp as envs_mdp
+from mjlab.managers import SceneEntityCfg
 from mjlab.managers.action_manager import ActionTerm, ActionTermCfg
 from mjlab.sensor import RayCastSensor
 
 from .rewards import (
+    _ensure_goal_cache,
     _ensure_track_cache,
     _nearest_centerline,
     centerline_offset_l2,
+    goal_reached,
+    goal_time_cost,
+    goals_crossed,
     track_heading_alignment,
     track_progress_vel,
     wall_clearance_penalty,
@@ -163,6 +169,150 @@ def track_boundary_crash(env: ManagerBasedRlEnv, car_margin_m: float = 0.09) -> 
     return lat_dist >= (half_w - car_margin_m)
 
 
+# Plan-view outline of the collision geoms in base_link (rear axle) frame, from
+# assets/jetracer.xml: rear tyre back edge x=-0.032, chassis box nose x=0.209,
+# wheel outer faces y=+-0.096.
+CAR_FOOTPRINT_XY: tuple[tuple[float, float], ...] = (
+    (-0.032, -0.096),
+    (-0.032, 0.096),
+    (0.209, 0.096),
+    (0.209, -0.096),
+)
+
+
+def curb_contact(env: ManagerBasedRlEnv, pad_m: float = 0.005) -> torch.Tensor:
+    """True on the first step any corner of the car reaches the curb.
+
+    The W-course curb collision boxes sit flush with the road edge, ``half_w``
+    from the centreline, so a corner at lateral distance >= ``half_w - pad_m``
+    is touching it. Unlike ``wall_contact`` (chassis and lidar geoms only) this
+    covers the wheels, and it needs no contact force.
+    """
+    env_pts, _, env_hw = _ensure_track_cache(env)
+    robot: Entity = env.scene["robot"]
+    pos = robot.data.root_link_pos_w[:, :2]
+    w, x, y, z = robot.data.root_link_quat_w.unbind(-1)
+    yaw = torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+    c, s = torch.cos(yaw).unsqueeze(-1), torch.sin(yaw).unsqueeze(-1)
+    fp = torch.tensor(CAR_FOOTPRINT_XY, device=pos.device, dtype=pos.dtype)
+    corners = pos.unsqueeze(1) + torch.stack(
+        (c * fp[:, 0] - s * fp[:, 1], s * fp[:, 0] + c * fp[:, 1]), dim=-1
+    )  # [B, 4, 2]
+    lat = torch.cdist(corners, env_pts.to(pos.dtype)).min(dim=-1).values  # [B, 4]
+    return (lat >= (env_hw.unsqueeze(-1) - float(pad_m))).any(dim=-1)
+
+
+def stall_timeout(
+    env: ManagerBasedRlEnv, speed_mps: float = 0.15, hold_s: float = 1.0
+) -> torch.Tensor:
+    """True after planar speed stays under ``speed_mps`` for ``hold_s`` seconds.
+
+    Wire with ``time_out=True`` so this is a timeout, not a crash, and the
+    termination penalty does not fire. The counter clears when the episode
+    length drops (reset) and whenever the car is moving.
+    """
+    robot: Entity = env.scene["robot"]
+    vel = robot.data.root_link_lin_vel_b
+    speed = torch.hypot(vel[:, 0], vel[:, 1])
+    n = env.num_envs
+    ep_len = env.episode_length_buf
+    counter = getattr(env, "_jetracer_stall_steps", None)
+    prev_ep = getattr(env, "_jetracer_stall_prev_ep_len", None)
+    if (
+        counter is None
+        or counter.shape[0] != n
+        or prev_ep is None
+        or prev_ep.shape[0] != n
+    ):
+        counter = torch.zeros(n, device=env.device)
+        prev_ep = torch.ones(n, device=env.device, dtype=ep_len.dtype)
+    just_reset = ep_len <= prev_ep
+    hold_steps = max(1, int(round(float(hold_s) / max(float(env.step_dt), 1e-6))))
+    moving = speed >= float(speed_mps)
+    counter = torch.where(just_reset | moving, torch.zeros_like(counter), counter + 1.0)
+    env._jetracer_stall_steps = counter
+    env._jetracer_stall_prev_ep_len = ep_len.clone()
+    return counter >= float(hold_steps)
+
+
+def reset_car_on_track(
+    env: ManagerBasedRlEnv,
+    env_ids: torch.Tensor | slice | None,
+    pose_range: dict[str, tuple[float, float]],
+    velocity_range: dict[str, tuple[float, float]] | None = None,
+    start_mode: str = "spawn",
+    start_positions: list[float] | tuple[float, ...] | None = None,
+    start_jitter_xy: float = 0.03,
+    start_jitter_yaw: float = 0.05,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> None:
+    """Reset the rover either at the default spawn or at configurable track locations.
+
+    ``start_mode``:
+      - ``"spawn"`` (default): uses ``pose_range`` around the track's spawn origin.
+      - ``"uniform"``: samples uniformly around the closed track centerline.
+      - ``"lap_fractions"``: samples from ``start_positions`` in ``[0, 1)`` around the loop.
+      - ``"goals"``: samples from 1-based goal indices in ``start_positions`` (W-course).
+    """
+    if start_mode == "spawn" and not start_positions:
+        envs_mdp.reset_root_state_uniform(
+            env, env_ids, pose_range=pose_range, velocity_range=velocity_range or {}, asset_cfg=asset_cfg
+        )
+        return
+
+    if env_ids is None or isinstance(env_ids, slice):
+        ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
+    else:
+        ids = env_ids.to(device=env.device, dtype=torch.long)
+    n = int(ids.numel())
+    if n == 0:
+        return
+
+    goal_cache = _ensure_goal_cache(env)
+    mode = start_mode
+    if mode == "spawn" and start_positions:
+        if goal_cache is not None and all(float(v) >= 1.0 and float(v).is_integer() for v in start_positions):
+            mode = "goals"
+        else:
+            mode = "lap_fractions"
+
+    env_pts, env_tang, _ = _ensure_track_cache(env)
+    p_count = env_pts.shape[1]
+
+    if mode == "uniform":
+        p_idx = torch.randint(0, p_count, (n,), device=env.device)
+        xy = env_pts[ids, p_idx]
+        tang = env_tang[ids, p_idx]
+    elif mode == "goals":
+        if goal_cache is None:
+            raise ValueError("start_mode='goals' requires a track with goal gates")
+        g_pts, g_nrm, _ = goal_cache
+        g_count = g_pts.shape[1]
+        vals = [int(round(float(v))) for v in (start_positions or [1])]
+        choices = torch.tensor([(v - 1) % g_count for v in vals], device=env.device, dtype=torch.long)
+        pick = choices[torch.randint(0, len(choices), (n,), device=env.device)]
+        tang = g_nrm[ids, pick]
+        xy = g_pts[ids, pick] - 0.15 * tang
+    elif mode == "lap_fractions":
+        vals = [float(v) % 1.0 for v in (start_positions or [0.0])]
+        choices = torch.tensor([int(round(v * p_count)) % p_count for v in vals], device=env.device, dtype=torch.long)
+        pick = choices[torch.randint(0, len(choices), (n,), device=env.device)]
+        xy = env_pts[ids, pick]
+        tang = env_tang[ids, pick]
+    else:
+        raise ValueError(f"unknown start_mode {start_mode!r}")
+
+    xy = xy + (torch.rand((n, 2), device=env.device) * 2.0 - 1.0) * float(start_jitter_xy)
+    yaw = torch.atan2(tang[:, 1], tang[:, 0]) + (torch.rand((n,), device=env.device) * 2.0 - 1.0) * float(start_jitter_yaw)
+    robot: Entity = env.scene[asset_cfg.name]
+    z = env.scene.env_origins[ids, 2] + robot.data.default_root_state[ids, 2]
+    half = 0.5 * yaw
+    pos = torch.stack([xy[:, 0], xy[:, 1], z], dim=-1)
+    quat = torch.stack([torch.cos(half), torch.zeros_like(half), torch.zeros_like(half), torch.sin(half)], dim=-1)
+    robot.write_root_link_pose_to_sim(torch.cat([pos, quat], dim=-1), env_ids=ids)
+    robot.write_root_link_velocity_to_sim(torch.zeros((n, 6), device=env.device), env_ids=ids)
+
+
 __all__ = [
     "LIDAR_ANGLES_DEG",
     "Lidar2DPatternCfg",
@@ -170,13 +320,20 @@ __all__ = [
     "SharedDriveActionCfg",
     "SharedSteerAction",
     "SharedSteerActionCfg",
+    "_ensure_goal_cache",
     "_ensure_track_cache",
     "_nearest_centerline",
     "car_sideslip",
     "car_speed",
     "car_yaw_rate",
     "centerline_offset_l2",
+    "curb_contact",
+    "goal_reached",
+    "goal_time_cost",
+    "goals_crossed",
     "lidar_scan",
+    "reset_car_on_track",
+    "stall_timeout",
     "track_boundary_crash",
     "track_heading_alignment",
     "track_progress_vel",

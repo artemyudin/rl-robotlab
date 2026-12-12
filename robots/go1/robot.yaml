@@ -48,3 +48,14 @@ curriculum:
   carry_same_task: true
   early_stop: false
   gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]
+  stage_settings:
+    push_force_max: {type: number, min: 0, max: 200, unit: N,
+                     doc: "Largest push force per axis, sampled in [-max, max]"}
+    push_torque_max: {type: number, min: 0, max: 20, unit: N*m,
+                      doc: "Largest push torque per axis, sampled in [-max, max]"}
+    push_duration_s: {type: number, min: 0.002, max: 0.5, unit: s,
+                      doc: "How long each push is held"}
+    push_interval_min_s: {type: number, min: 0.1, max: 60, unit: s,
+                          doc: "Shortest quiet time between pushes"}
+    push_interval_max_s: {type: number, min: 0.1, max: 60, unit: s,
+                          doc: "Longest quiet time between pushes"}

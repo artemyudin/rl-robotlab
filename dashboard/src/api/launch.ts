@@ -261,6 +261,17 @@ async function buildMjlab(spec: LaunchSpec, robot: string, doc: any, cat: Catalo
     }
     const seed = c.int(spec, 'seed', 'Seed', -2147483648, 2147483647);
     if (seed !== undefined) doc.seed = seed;
+    const demoId = str(spec.demo_id);
+    if (demoId) {
+      const demo = await cat.demo(demoId);
+      if (!demo) c.fail('demo_id', `Demo set ${demoId} not found`);
+      else if (!demo.tfrecords_path) c.fail('demo_id', 'That demo set has no TFRecords path');
+      else {
+        doc.demo_id = String(demo._id);
+        doc.demo_label = demoLabel(demo);
+        doc.demo_tfrecords_paths = [String(demo.tfrecords_path)];
+      }
+    }
     doc.video = spec.video !== false;
     doc.progress_video = spec.progress_video !== false;
     copyCarry(doc, spec.carry, MJLAB_CARRY);
@@ -272,6 +283,7 @@ async function buildMjlab(spec: LaunchSpec, robot: string, doc: any, cat: Catalo
       c.warnings.push(`Uses the task's default stage settings${from}: `
         + Object.keys(stageDefaults).map((k) => `${k}=${stageDefaults[k]}`).join(', ') + '.');
     }
+    applyStartOverrides(spec, doc, c);
     return {};
   }
   const modelId = str(spec.model_id);
@@ -289,9 +301,34 @@ async function buildMjlab(spec: LaunchSpec, robot: string, doc: any, cat: Catalo
     if (envs !== undefined) doc.eval_num_envs = envs;
     const steps = c.int(spec, 'eval_steps', 'Steps');
     if (steps !== undefined) doc.eval_steps = steps;
-    copyCarry(doc, spec.carry, ['eval_fallen_probability']);
+    copyCarry(doc, spec.carry, ['eval_fallen_probability', 'stage_settings']);
+    applyStartOverrides(spec, doc, c);
   }
   return {};
+}
+
+const START_MODES = ['spawn', 'uniform', 'lap_fractions', 'goals'];
+
+function applyStartOverrides(spec: any, doc: any, c: Checker): void {
+  const mode = str(spec.start_mode);
+  const rawPos = spec.start_positions;
+  if (!mode && (rawPos === undefined || rawPos === null || rawPos === '')) return;
+  const ss: any = { ...(doc.stage_settings || {}) };
+  if (mode) {
+    if (START_MODES.indexOf(mode) < 0) c.fail('start_mode', `Start mode must be one of ${START_MODES.join(', ')}`);
+    else ss.start_mode = mode;
+  }
+  if (rawPos !== undefined && rawPos !== null && rawPos !== '') {
+    const arr = Array.isArray(rawPos)
+      ? rawPos.map(Number)
+      : String(rawPos).split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!arr.length || arr.some((v) => !isFinite(v))) {
+      c.fail('start_positions', 'Start positions must be numbers (e.g. 1, 10, 25 or 0.0, 0.25, 0.5)');
+    } else {
+      ss.start_positions = arr;
+    }
+  }
+  if (Object.keys(ss).length) doc.stage_settings = ss;
 }
 
 async function buildCar(spec: LaunchSpec, doc: any, cat: Catalog, c: Checker): Promise<{ confirm?: BuildResult['confirm'] }> {

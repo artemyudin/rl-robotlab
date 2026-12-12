@@ -70,16 +70,17 @@ export function WeaknessCanvas({ map, layer, gates, selected, onSelect, focusHot
     return m;
   }, [map, nx]);
 
-  /** Gate positions on the map's axes, when it's the x/z plane they're recorded in. */
+  /** Gate positions mapped onto the active ground axes (x/z for Unity, x/y or y/x for MuJoCo). */
   const gatePts = useMemo(() => {
     if (!gates) return [];
     const xi = axes.indexOf('x');
     const zi = axes.indexOf('z');
-    if (xi < 0 || zi < 0) return [];
+    const yi = zi >= 0 ? zi : (xi === 0 ? 1 : 0);
+    if (xi < 0 || yi < 0) return [];
     return gates.filter((g) => g.position).map((g) => {
       const p = [0, 0];
       p[xi] = g.position!.x;
-      p[zi] = g.position!.z;
+      p[yi] = g.position!.z;
       return { g, x: p[0], y: p[1] };
     });
   }, [gates, axes]);

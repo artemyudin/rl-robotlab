@@ -15,8 +15,13 @@ from experiments import decide, model, stats  # noqa: E402
 from experiments.engine import Engine  # noqa: E402
 
 T0 = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
-ROBOTS = {"openbeni": {"id": "openbeni", "engine": "mjlab_rsl_rl", "curriculum": {
-    "budget_field": "max_iterations", "checkpoint_field": "openbeni_checkpoint"}}}
+ROBOTS = {
+    "openbeni": {"id": "openbeni", "engine": "mjlab_rsl_rl", "curriculum": {
+        "budget_field": "max_iterations", "checkpoint_field": "openbeni_checkpoint"}},
+    "roboracer": {"id": "roboracer", "engine": "tf_agents_unity", "curriculum": {
+        "budget_field": "num_iterations", "checkpoint_field": "location",
+        "gate_metrics": ["score", "goals_per_episode", "speed", "episode_length"]}},
+}
 
 
 # ---- stats -----------------------------------------------------------------
@@ -314,6 +319,28 @@ def test_cancel_cancels_active_jobs():
     assert {j["status"] for j in store.jobs.values()} == {"CANCELLED"}
 
 
+def test_held_robot_stays_queued_and_does_not_fill_missing_slots():
+    store = FakeStore()
+    store.gyms["car_gym_1"] = {"_id": "car_gym_1", "name": "real2sim-v1", "default_course_type": "donut"}
+    store.exps["car_hold"] = {
+        "_id": "car_hold", "title": "held", "robot": "roboracer", "kind": "design", "status": "queued",
+        "gym_id": "car_gym_1", "budget": 1000, "seeds": 2,
+        "control": {"label": "current", "change": {}},
+        "arms": [{"label": "v2", "change": {}}],
+        "plan": {"primary_metric": "score"},
+    }
+    robots = copy.deepcopy(ROBOTS)
+    robots["roboracer"]["experiments"] = {"enabled": False}
+    eng = Engine(store, robots, log=lambda *_: None)
+    eng.tick()
+    exp = store.exps["car_hold"]
+    assert exp["status"] == "queued" and "held" in exp["waiting"] and not store.jobs
+    exp["status"] = "running"
+    exp["resolved"] = [{"fingerprint": "a"}, {"fingerprint": "b"}]
+    eng.tick()
+    assert store.exps["car_hold"]["status"] == "running" and not store.jobs
+
+
 def test_waits_for_workers_on_old_queue_code():
     store = FakeStore()
     store.outdated = ["openbeni"]
@@ -333,3 +360,56 @@ def test_restart_does_not_requeue():
     store.exps["e1"]["jobs"] = []  # lost the push, jobs still exist
     eng.tick()
     assert len(store.jobs) == 4
+
+
+def test_roboracer_experiment_queues_car_train_and_eval():
+    store = FakeStore()
+    store.gyms["car_gym_1"] = {
+        "_id": "car_gym_1", "name": "real2sim-v1", "robot": "roboracer",
+        "file_path": "C:\\Unity\\car.exe", "default_course_type": "donut_camera",
+    }
+    store.demos = {"d1": {
+        "_id": "d1", "course": "donut_camera", "gym_name": "real2sim-v1",
+        "tfrecords_path": "/tfrecords/job_d1", "source_job_id": "src_d1",
+        "label": "340 demos", "num_steps": 50000,
+    }}
+    store.find_demo_for_gym = lambda gym_name, course: (
+        store.demos["d1"] if gym_name == "real2sim-v1" and course == "donut_camera" else None
+    )
+    store.get_demo = lambda did: store.demos.get(did)
+    store.exps["car1"] = {
+        "_id": "car1", "title": "Faster goal bonus", "robot": "roboracer", "kind": "design",
+        "status": "queued", "gym_id": "car_gym_1", "budget": 5000, "seeds": 2,
+        "control": {"label": "current", "change": {}},
+        "arms": [{"label": "v2", "change": {"reward_design_id": "rd1"}}],
+        "plan": {"primary_metric": "score", "min_effect": 2.0, "eval": {"num_trials": 8}},
+    }
+    eng = Engine(store, ROBOTS, log=lambda *_: None)
+    eng.tick()
+    exp = store.exps["car1"]
+    assert exp["status"] == "running"
+    assert exp["course_type"] == "donut_camera"
+    assert exp["demo_id"] == "d1"
+    trains = [j for j in store.jobs.values() if j["job_type"] == "TRAIN"]
+    assert len(trains) == 2 * 2
+    assert all(j["priority"] == "idle" and j["num_iterations"] == 5000 for j in trains)
+    assert all(j["course_type"] == "donut_camera" and j["headless"] is True for j in trains)
+    assert all(j["demo_tfrecords_paths"] == ["/tfrecords/job_d1"] and j["skip_default_demo"] is True for j in trains)
+
+    for j in trains:
+        j["status"] = "DONE"
+        j["location"] = f"/saved_models/robotaxi/SacAgent/{j['_id']}"
+    eng.tick()
+    evals = [j for j in store.jobs.values() if j["job_type"] == "EVAL"]
+    assert len(evals) == 4
+    assert all(e["location"] == f"/saved_models/robotaxi/SacAgent/{e['source_job_id']}" for e in evals)
+    assert all(e["num_trials"] == 8 and e["course_type"] == "donut_camera" for e in evals)
+
+    for e in evals:
+        e["status"] = "DONE"
+        base = 80.0 if e["experiment_arm"] == "v2" else 60.0
+        e["eval_results"] = {"score": base + e["seed"], "goals_per_episode": 20.0}
+    eng.tick()
+    assert exp["status"] == "proposed"
+    assert exp["decision"]["arm"] == 1
+    assert exp["results"]["effects"][0]["delta"] == pytest.approx(20.0)

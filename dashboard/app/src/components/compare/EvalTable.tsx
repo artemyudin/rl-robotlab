@@ -25,6 +25,9 @@ export const EVAL_METRICS: Record<string, Metric> = {
   fall_rate: { label: 'Fall rate', kind: 'aggregate', better: 'lower', help: 'mjlab EVAL: share of episodes that ended in a fall.' },
   mean_episode_length: { label: 'Episode length', kind: 'aggregate', better: 'higher', help: 'mjlab EVAL: mean steps per episode.' },
   mean_reward_per_step: { label: 'Reward per step', kind: 'aggregate', better: 'higher', help: 'mjlab EVAL.' },
+  goals_per_episode: { label: 'Goals per episode', kind: 'aggregate', better: 'higher', help: 'mjlab EVAL: gates crossed per finished episode (tasks with gates).' },
+  goals_total: { label: 'Goals (total)', kind: 'aggregate', better: 'higher', help: 'mjlab EVAL: gates crossed over all finished episodes. Grows with eval size; compare evals with the same robots x steps.' },
+  goals_last30: { label: 'Goals (last 30 episodes)', kind: 'aggregate', better: 'higher', help: 'mjlab EVAL: gates crossed over the last 30 finished episodes.' },
 };
 
 /** Metrics with data among these models, in table order. */

@@ -124,6 +124,15 @@ def test_seed_robots_upserts_into_mongo_like_collection():
     assert db.robots.docs["microduck"]["engine"] == "mjlab_rsl_rl"
 
 
+def test_experiments_enabled_defaults_on_and_roboracer_is_held():
+    assert robots_registry.experiments_enabled({}) is True
+    assert robots_registry.experiments_enabled({"experiments": {"enabled": True}}) is True
+    assert robots_registry.experiments_enabled({"experiments": {"enabled": False}}) is False
+    base = (REPO_ROOT / "robots") if (REPO_ROOT / "robots").is_dir() else None
+    assert robots_registry.experiments_enabled(robots_registry.get_robot("roboracer", base)) is False
+    assert robots_registry.experiments_enabled(robots_registry.get_robot("jetracer_mujoco", base)) is True
+
+
 def test_curriculum_blocks():
     base = (REPO_ROOT / "robots") if (REPO_ROOT / "robots").is_dir() else None
     beni = robots_registry.get_robot("openbeni", base)["curriculum"]

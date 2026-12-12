@@ -1,5 +1,13 @@
 // Client for the dashboard's /api/v1 (dashboard/src/api).
 
+export interface Session {
+  enabled: boolean;
+  authenticated: boolean;
+  role: 'god' | 'user' | null;
+  email: string;
+  agent_token: string;
+}
+
 export interface Robot {
   id: string;
   display_name: string;
@@ -22,6 +30,9 @@ export interface Run {
   name: string | null;
   job_type: string | null;
   status: RunStatus | null;
+  /** What a running job is doing (training, eval, bc_pretrain, ...), when its trainer reports it. */
+  phase: string | null;
+  phase_at: string | null;
   created_at: string | null;
   started_at: string | null;
   ended_at: string | null;
@@ -92,6 +103,8 @@ export interface LaunchSpec {
   model_id?: string;
   eval_num_envs?: number | string | null;
   eval_steps?: number | string | null;
+  start_mode?: string;
+  start_positions?: string | number[];
   course_type?: string;
   model_type?: string;
   demo_id?: string;
@@ -806,11 +819,11 @@ export interface Hotspot {
 }
 
 export interface WeaknessQuery {
-  run?: string; bins?: number; limit?: number; layer?: WeaknessLayer; w_crash?: number; w_slow?: number; w_risk?: number; min_visits?: number; threshold?: number;
+  run?: string; robot?: string; bins?: number; limit?: number; layer?: WeaknessLayer; w_crash?: number; w_slow?: number; w_risk?: number; min_visits?: number; threshold?: number;
 }
 
 export interface WeaknessMap {
-  run_id: string; run: Run | null; episodes: number; bins: number; limit: number; layer: WeaknessLayer;
+  run_id: string; source_eval_id?: string | null; run: Run | null; episodes: number; bins: number; limit: number; layer: WeaknessLayer;
   weights: { crash: number; slow: number; risk: number }; min_visits: number; threshold: number;
   map: {
     axis_names: string[]; extent: { xmin: number; xmax: number; ymin: number; ymax: number }; nx: number; ny: number; cell_size: [number, number];
@@ -824,10 +837,10 @@ export interface GateRow {
   smoothed_crash_rate: number; steps_to_clear_vs_median: number | null; reliable: boolean; last_seen: string | null;
 }
 
-export interface GateQuery { run?: string; limit?: number; min_attempts?: number; weak_share?: number; lead?: number; top_k?: number }
+export interface GateQuery { run?: string; robot?: string; limit?: number; min_attempts?: number; weak_share?: number; lead?: number; top_k?: number }
 
 export interface GateStats {
-  run_id: string; run: Run | null; limit: number; gate_count: number; attempts?: number; crashes?: number; track_crash_rate?: number;
+  run_id: string; source_eval_id?: string | null; run: Run | null; limit: number; gate_count: number; attempts?: number; crashes?: number; track_crash_rate?: number;
   gates_never_attempted?: number[]; gates: GateRow[]; hardest_gates: (GateRow & { rank: number })[];
   hardest_sections: { gates: string; first: number; last: number; lap_fraction: [number, number]; where: string | null; attempts: number; crashes: number; crash_rate: number; crash_rate_ci95: [number, number] }[];
   start: {
@@ -857,13 +870,27 @@ export class ApiError extends Error {
 
 type Params = Record<string, string | number | undefined>;
 
+function csrfToken(): string {
+  const m = document.cookie.match(/(?:^|; )lab_csrf=([^;]*)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
 async function request<T>(method: string, path: string, params?: Params, body?: unknown): Promise<T> {
   const url = new URL(path, window.location.origin);
   for (const [k, v] of Object.entries(params ?? {})) {
     if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
   }
-  const res = await fetch(url, body === undefined ? { method } : {
-    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET' && method !== 'HEAD') {
+    const csrf = csrfToken();
+    if (csrf) headers['x-csrf-token'] = csrf;
+  }
+  const res = await fetch(url, {
+    method,
+    credentials: 'same-origin',
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const out = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, out.error || res.statusText, out);
@@ -885,6 +912,7 @@ async function classic<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
 const classicPost = <T,>(path: string, body: unknown) => classic<T>('POST', path, body);
 
 export const api = {
+  session: () => get<Session>('/session'),
   robots: () => get<{ robots: Robot[] }>('/robots').then((r) => r.robots),
   hangar: () => get<{ robots: HangarRobot[] }>('/hangar').then((r) => r.robots),
   hangarClips: (robot: string) =>
@@ -1031,6 +1059,7 @@ export type ExperimentAction = 'start' | 'cancel' | 'accept' | 'reject' | 'rever
 export interface ExperimentChange {
   reward_design_id?: string; experiment_design_id?: string;
   stage_settings?: Record<string, number>; init_checkpoint?: string;
+  skill_text?: string;
 }
 
 export interface ExperimentSummary {
@@ -1084,6 +1113,39 @@ export const experimentsApi = {
     post<{ ok: true; status?: ExperimentStatus; deleted?: boolean }>(`/experiments/${id}/action`, { action, ...opts }),
 };
 
+export interface BenchCaseSummary {
+  file: string;
+  path: string;
+  case_name: string | null;
+  request: string | null;
+  yaml: string;
+  issues: string[];
+}
+
+export interface SkillSummary {
+  name: string;
+  path: string;
+  description: string;
+  cases_count: number;
+  lines: number;
+  updated_at: string | null;
+  ok: boolean;
+  issues: string[];
+}
+
+export interface SkillDetail extends SkillSummary {
+  text: string;
+  body: string;
+  cases: BenchCaseSummary[];
+}
+
+export const skillsApi = {
+  list: () => get<{ skills: SkillSummary[]; sync_ok: boolean; issues: string[] }>('/skills'),
+  get: (name: string) => get<{ skill: SkillDetail }>(`/skills/${encodeURIComponent(name)}`).then((r) => r.skill),
+  save: (name: string, text: string) =>
+    request<{ skill: SkillDetail; synced_mdc: boolean }>('PUT', `/api/v1/skills/${encodeURIComponent(name)}`, undefined, { text }),
+};
+
 export interface SystemStatus {
   dashboard: { started_at: string; node: string; pid: number };
   mongo: { ok: true; ping_ms: number; data_bytes: number | null; storage_bytes: number | null; index_bytes: number | null; collections: { name: string; count: number | null }[] }
@@ -1112,6 +1174,7 @@ export const insightsApi = {
 };
 
 export const keys = {
+  session: ['session'] as const,
   system: ['system'] as const,
   releases: ['system', 'releases'] as const,
   weakness: (q: object) => ['insights', 'weakness', q] as const,
@@ -1123,6 +1186,8 @@ export const keys = {
   labActivity: (q: object) => ['lab', 'activity', q] as const,
   experiments: (q: object) => ['lab', 'experiments', q] as const,
   experiment: (id: string) => ['lab', 'experiment', id] as const,
+  skills: ['lab', 'skills'] as const,
+  skill: (name: string) => ['lab', 'skill', name] as const,
   robots: ['robots'] as const,
   hangar: ['hangar'] as const,
   hangarClips: (robot: string) => ['hangar', 'clips', robot] as const,

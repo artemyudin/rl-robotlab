@@ -113,6 +113,7 @@ class MjlabRobotConfig:
     reward_design_module: Optional[str] = None
     register_modules: tuple = ()
     reward_test_timeout_s: float = 900.0
+    record_insights: bool = False
 
     @property
     def log_root(self) -> pathlib.Path:
@@ -473,6 +474,11 @@ class MjlabWorker:
                 pass
 
     def render_videos(self, job, source, run_dirs, log, every_checkpoint, progression):
+        """Render missing clips and publish each to ``job.videos`` as it finishes.
+
+        One subprocess per checkpoint (not one batch) so the Runs Media tab can
+        show clips while the job is still IN_PROGRESS after training.
+        """
         self.stop_clip_watchers(run_dirs, log)
         found = core_launch.checkpoints(run_dirs)
         if not found:
@@ -482,20 +488,40 @@ class MjlabWorker:
         missing = [p for _, p in found if every_checkpoint and not core_launch.clip_path(p, self.cfg.launch_cfg.clip_dir).exists()]
         last_iteration, last_checkpoint = (picked or found)[-1]
         out_mp4 = last_checkpoint.parent / f"progress_{last_iteration}.mp4" if progression else None
-        if missing or picked:
-            argv = core_launch.video_command(
-                {**job, "task_id": core_launch.task_id(source, self.cfg.launch_cfg)},
-                self.cfg.render_progress_script, self.cfg.launch_cfg,
-                clips=missing, progression=[p for _, p in picked], out_mp4=out_mp4)
-            outcome, rc, tail = self.run_process(
-                job["_id"], argv, log, {**self.checkpoint_design_env(job["_id"], last_checkpoint),
-                                        **stage_settings.env_for(source)})
+        job_for_cmd = {**job, "task_id": core_launch.task_id(source, self.cfg.launch_cfg)}
+        render_env = {**self.checkpoint_design_env(job["_id"], last_checkpoint),
+                      **stage_settings.env_for(source)}
+
+        def _run_render(argv):
+            outcome, rc, tail = self.run_process(job["_id"], argv, log, render_env)
             if outcome == "pause":
                 self.update_job(job["_id"], status="PAUSED")
+            return outcome, rc, tail
+
+        # Publish anything the live watcher already finished before we stopped it.
+        self.update_job(source["_id"], videos=self.job_videos(source, run_dirs))
+
+        for checkpoint in missing:
+            argv = core_launch.video_command(
+                job_for_cmd, self.cfg.render_progress_script, self.cfg.launch_cfg,
+                clips=[checkpoint], progression=[], out_mp4=None)
+            outcome, rc, tail = _run_render(argv)
+            if outcome != "finished":
+                return
+            if rc != 0 or not core_launch.clip_path(checkpoint, self.cfg.launch_cfg.clip_dir).exists():
+                raise RuntimeError(f"video render exited {rc}:\n{tail}")
+            self.update_job(source["_id"], videos=self.job_videos(source, run_dirs))
+
+        if picked:
+            argv = core_launch.video_command(
+                job_for_cmd, self.cfg.render_progress_script, self.cfg.launch_cfg,
+                clips=[], progression=[p for _, p in picked], out_mp4=out_mp4)
+            outcome, rc, tail = _run_render(argv)
             if outcome != "finished":
                 return
             if rc != 0 or (out_mp4 and not out_mp4.exists()):
                 raise RuntimeError(f"video render exited {rc}:\n{tail}")
+
         fields = {"videos": self.job_videos(source, run_dirs)}
         if out_mp4:
             fields.update(progress_video=str(out_mp4), progress_gif=str(out_mp4.with_suffix(".gif")))
@@ -551,9 +577,17 @@ class MjlabWorker:
             design_file = self.write_reward_design(job_id, design)
             log.write(f"[{self.cfg.tag}] reward design {design['reward_design_name']!r} "
                       f"v{design['reward_design_version']}\n")
+        demo_path = None
+        if job.get("demo_tfrecords_paths"):
+            demo_path = str(job["demo_tfrecords_paths"][0])
+        elif job.get("demo_id"):
+            demo_doc = self.db.demos.find_one({"_id": _maybe_object_id(job["demo_id"])})
+            if demo_doc and demo_doc.get("tfrecords_path"):
+                demo_path = str(demo_doc["tfrecords_path"])
         argv, extra_env = core_launch.train_command(
             job, attempt, lcfg, resume_from=latest and latest[1],
-            reward_design_file=design_file, experiment_design_file=experiment_file)
+            reward_design_file=design_file, experiment_design_file=experiment_file,
+            demo_path=demo_path)
         if latest:
             log.write(f"[{self.cfg.tag}] resuming from {latest[1]} (iteration {latest[0]})\n")
 
@@ -638,6 +672,22 @@ class MjlabWorker:
                               obs_dim=report["obs_dim"], act_dim=report["act_dim"],
                               avg_return=state["progress"].get("mean_reward"))
             self.update_job(job_id, onnx_location=str(onnx_path))
+        if outcome == "finished" and self.cfg.record_insights:
+            try:
+                traces_out = self.cfg.job_log_dir / f"{job_id}.train_traces.json"
+                eval_out = self.cfg.job_log_dir / f"{job_id}.train_eval.json"
+                trace_job = {**job, "eval_num_envs": 64}
+                t_argv = core_launch.eval_command(
+                    trace_job, newest[1], eval_out, self.cfg.evaluate_script, lcfg, traces_out=traces_out)
+                t_env = {**self.checkpoint_design_env(job_id, newest[1]), **stage_settings.env_for(job)}
+                t_outcome, t_rc, t_tail = self.run_process(job_id, t_argv, log, t_env)
+                if t_outcome == "finished" and t_rc == 0 and traces_out.exists():
+                    self._save_traces(job_id, traces_out, log)
+                elif t_outcome == "finished" and t_rc != 0:
+                    log.write(f"[{self.cfg.tag}] insights trace rollout exited {t_rc}: {t_tail[-400:]}\n")
+                eval_out.unlink(missing_ok=True)
+            except Exception as exc:  # noqa: BLE001
+                log.write(f"[{self.cfg.tag}] insights trace capture skipped: {exc}\n")
         clips = bool(core_launch.setting(job, "video", lcfg.defaults))
         progress = bool(job.get("progress_video"))
         if outcome == "finished" and (clips or progress):
@@ -668,12 +718,35 @@ class MjlabWorker:
                                                  "obs_dim": report["obs_dim"],
                                                  "act_dim": report["act_dim"]}})
 
+    def _save_traces(self, job_id, traces_path: pathlib.Path, log):
+        try:
+            docs = json.loads(traces_path.read_text(encoding="utf-8"))
+        finally:
+            traces_path.unlink(missing_ok=True)
+        if not isinstance(docs, list) or not docs:
+            return 0
+        ts = now()
+        for d in docs:
+            d["job_id"] = job_id
+            d["robot"] = self.cfg.robot
+            d.setdefault("created_at", ts)
+        self.db.logs.delete_many({"job_id": {"$in": [job_id, str(job_id)]}})
+        self.db.logs.insert_many(docs, ordered=False)
+        log.write(f"[{self.cfg.tag}] recorded {len(docs)} insights trajectory segments\n")
+        return len(docs)
+
     def run_eval(self, job, log):
         job_id = job["_id"]
         checkpoint = self.resolve_checkpoint(job)
         out_json = self.cfg.job_log_dir / f"{job_id}.eval.json"
-        argv = core_launch.eval_command(job, checkpoint, out_json, self.cfg.evaluate_script, self.cfg.launch_cfg)
-        state = {"progress": None, "last_write": 0.0, "last_phase": None}
+        traces_out = (self.cfg.job_log_dir / f"{job_id}.traces.json") if self.cfg.record_insights else None
+        want_video = bool(self.cfg.launch_cfg.eval_video) and job.get("video", True) is not False
+        eval_run_dir = self.cfg.log_root / "eval_clips" / str(job_id)
+        video_dir = self.clip_dir_for(eval_run_dir) if want_video else None
+        self.update_job(job_id, **{self.cfg.run_dirs_field: [str(eval_run_dir)], **({"videos": []} if want_video else {})})
+        argv = core_launch.eval_command(job, checkpoint, out_json, self.cfg.evaluate_script, self.cfg.launch_cfg,
+                                        traces_out=traces_out, video_dir=video_dir, log_dir=eval_run_dir)
+        state = {"progress": None, "last_write": 0.0, "last_phase": None, "videos": None}
 
         def on_line(line):
             parsed = core_launch.parse_eval_progress(line)
@@ -682,26 +755,29 @@ class MjlabWorker:
 
         def on_tick():
             progress = state["progress"]
-            if not progress:
-                return
-            phase_changed = progress.get("phase") != state["last_phase"]
-            if not phase_changed and time.time() - state["last_write"] < self.cfg.progress_write_s:
+            clips = self.job_videos(job, [eval_run_dir]) if want_video else None
+            clips_changed = clips is not None and clips != state["videos"]
+            phase_changed = progress is not None and progress.get("phase") != state["last_phase"]
+            if not clips_changed and not phase_changed and time.time() - state["last_write"] < self.cfg.progress_write_s:
                 return
             state["last_write"] = time.time()
-            state["last_phase"] = progress.get("phase")
             fields = {}
-            if "percent_complete" in progress:
-                fields["percent_complete"] = min(99.9, float(progress["percent_complete"]))
-            results = progress.get("results")
-            if isinstance(results, dict):
-                partial = dict(results)
-                if progress.get("phase"):
-                    partial["phase"] = progress["phase"]
-                fields["eval_results"] = partial
-                if results.get("mean_return") is not None:
-                    fields["mean_reward"] = round(float(results["mean_return"]), 4)
-                if results.get("mean_episode_length") is not None:
-                    fields["mean_episode_length"] = round(float(results["mean_episode_length"]), 2)
+            if clips_changed:
+                state["videos"] = fields["videos"] = clips
+            if progress:
+                state["last_phase"] = progress.get("phase")
+                if "percent_complete" in progress:
+                    fields["percent_complete"] = min(99.9, float(progress["percent_complete"]))
+                results = progress.get("results")
+                if isinstance(results, dict):
+                    partial = dict(results)
+                    if progress.get("phase"):
+                        partial["phase"] = progress["phase"]
+                    fields["eval_results"] = partial
+                    if results.get("mean_return") is not None:
+                        fields["mean_reward"] = round(float(results["mean_return"]), 4)
+                    if results.get("mean_episode_length") is not None:
+                        fields["mean_episode_length"] = round(float(results["mean_episode_length"]), 2)
             if fields:
                 self.update_job(job_id, **fields)
 
@@ -718,6 +794,8 @@ class MjlabWorker:
             raise RuntimeError(f"eval exited {rc}:\n{tail}")
         results = json.loads(out_json.read_text())
         done_fields = {"eval_results": results, "percent_complete": 100}
+        if want_video:
+            done_fields["videos"] = self.job_videos(job, [eval_run_dir])
         if results.get("mean_return") is not None:
             done_fields["mean_reward"] = round(float(results["mean_return"]), 4)
         if results.get("mean_episode_length") is not None:
@@ -726,6 +804,8 @@ class MjlabWorker:
         self.db.models.update_many({"robot": self.cfg.robot, "location": str(checkpoint)},
                                    {"$set": {"eval_results": results, "eval_at": now(),
                                              "eval_job_id": str(job_id)}})
+        if traces_out is not None and traces_out.exists():
+            self._save_traces(job_id, traces_out, log)
 
     def sync_gyms(self):
         try:

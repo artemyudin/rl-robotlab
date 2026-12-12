@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { ArrowRight, Plus } from 'lucide-react';
 import { Hangar, RobotSpotlight } from '../components/home/Hangar';
 import { HeadlineChart } from '../components/run/MetricsTab';
-import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
+import { PhaseBadge, RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Card, Empty, Progress, Spinner } from '../components/ui';
 import { api, keys, type Run, type RunQuery } from '../lib/api';
 import { robotName, useRobots, useSelectedRobot } from '../lib/robots';
@@ -27,7 +27,10 @@ function RunningCard({ run }: { run: Run }) {
             <span>· {runDuration(run)}</span>
           </div>
         </div>
-        <StatusBadge status={run.status} />
+        <div className="flex shrink-0 items-center gap-1">
+          <PhaseBadge run={run} />
+          <StatusBadge status={run.status} />
+        </div>
       </div>
       {run.job_type === 'TRAIN' && <HeadlineChart run={run} height={130} />}
       <div className="flex items-center gap-3 text-xs text-muted-foreground">

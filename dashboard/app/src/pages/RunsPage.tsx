@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { compareSearch, MAX_COMPARE } from './ComparePage';
 import { CurriculumRunGroup } from '../components/curricula/CurriculumRunGroup';
 import { confirmDialog, toast } from '../components/feedback';
-import { RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
+import { PhaseBadge, RobotBadge, StatusBadge, runTitle, typeLabel } from '../components/RunBits';
 import { Button, Card, Empty, Input, Progress, Select, Spinner } from '../components/ui';
 import { ACTION_META, ACTION_ORDER, useRunActions } from '../lib/actions';
 import { api, keys, type Run, type RunQuery } from '../lib/api';
@@ -71,6 +71,8 @@ function useDebounced<T>(value: T, ms: number): T {
 
 function QueueBar() {
   const qc = useQueryClient();
+  const { data: session } = useQuery({ queryKey: keys.session, queryFn: api.session, staleTime: 30_000 });
+  const god = !session?.enabled || session.role === 'god';
   const { data: robots } = useRobots();
   const { data } = useQuery({ queryKey: keys.queue, queryFn: api.queue, refetchInterval: 15_000 });
   const [busy, setBusy] = useState(false);
@@ -114,9 +116,11 @@ function QueueBar() {
           {offline.map((w) => robotName(robots, w.robot)).join(', ')} worker{offline.length === 1 ? '' : 's'} offline
         </span>
       )}
-      <Button size="sm" className="ml-auto" disabled={busy} onClick={toggle} variant={data.paused ? 'primary' : 'outline'}>
-        {data.paused ? <><Play className="h-3.5 w-3.5" /> Resume queue</> : <><Pause className="h-3.5 w-3.5" /> Pause queue</>}
-      </Button>
+      {god && (
+        <Button size="sm" className="ml-auto" disabled={busy} onClick={toggle} variant={data.paused ? 'primary' : 'outline'}>
+          {data.paused ? <><Play className="h-3.5 w-3.5" /> Resume queue</> : <><Pause className="h-3.5 w-3.5" /> Pause queue</>}
+        </Button>
+      )}
     </Card>
   );
 }
@@ -257,7 +261,10 @@ export function RunsPage() {
       case 'status':
         return (
           <div className="flex flex-col items-start gap-1">
-            <StatusBadge status={r.status} />
+            <div className="flex flex-wrap items-center gap-1">
+              <StatusBadge status={r.status} />
+              <PhaseBadge run={r} />
+            </div>
             {r.queue_position != null && <span className="text-xs text-muted-foreground">#{r.queue_position} in queue</span>}
             {r.status === 'FAILED' && r.error && (
               <span className="line-clamp-1 max-w-56 text-xs text-rose-600 dark:text-rose-400" title={r.error}>{r.error}</span>

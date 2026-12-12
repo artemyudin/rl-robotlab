@@ -114,6 +114,8 @@ function Workers({ s }: { s: SystemStatus }) {
 
 function Queue({ s }: { s: SystemStatus }) {
   const qc = useQueryClient();
+  const { data: session } = useQuery({ queryKey: keys.session, queryFn: api.session, staleTime: 30_000 });
+  const god = !session?.enabled || session.role === 'god';
   const [busy, setBusy] = useState(false);
   const toggle = async () => {
     setBusy(true);
@@ -139,10 +141,12 @@ function Queue({ s }: { s: SystemStatus }) {
           <Stat label="Queued" value={String(s.queue.queued)} />
         </div>
         <div className="flex gap-2">
-          <Button variant={s.queue.paused ? 'primary' : 'outline'} size="sm" onClick={toggle} disabled={busy}>
-            {s.queue.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-            {s.queue.paused ? 'Resume queue' : 'Pause queue'}
-          </Button>
+          {god && (
+            <Button variant={s.queue.paused ? 'primary' : 'outline'} size="sm" onClick={toggle} disabled={busy}>
+              {s.queue.paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+              {s.queue.paused ? 'Resume queue' : 'Pause queue'}
+            </Button>
+          )}
           <Link to="/runs" className="inline-flex items-center rounded-md px-3 text-sm text-muted-foreground hover:text-foreground">Open runs →</Link>
         </div>
         <p className="text-xs text-muted-foreground">Pausing lets running runs reach a checkpoint and stop; resuming queues them again.</p>

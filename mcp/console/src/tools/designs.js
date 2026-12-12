@@ -171,7 +171,8 @@ export function register(server) {
   defineTool(server, 'get_reward_term_catalog', {
     title: 'mjlab reward-term library',
     description: 'The reward functions an mjlab robot\'s design can add as a term ("func": name), with their parameters, '
-      + 'as its worker last published them. A task\'s default terms (what TERMS edits) are on its gym: get_gym.',
+      + 'as its worker last published them. A task\'s default terms (what TERMS edits) are on its gym: get_gym. '
+      + 'For Unity Goal-N → mjlab analytic gates (goal_reached / goal_time_cost) see skills/analytic-gates/SKILL.md.',
     readOnly: true,
     input: {
       robot: robotArg.refine((r) => isMjlab(r), { message: 'the library is for mjlab robots' }).optional().describe('Default microduck.'),

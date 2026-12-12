@@ -32,6 +32,9 @@ Start with the [project README](../README.md). Guides describe what exists; desi
 
 | Doc | What it covers |
 |---|---|
+| [jetracer-mjlab-parity-plan.md](jetracer-mjlab-parity-plan.md) | **Do before GKE:** port Unity/TF-Agents car TRAIN (courses, reward & experiment designs, RL variations) onto `jetracer_mujoco` / mjlab |
+| [gke-multiuser-platform-plan.md](gke-multiuser-platform-plan.md) | GKE deploy, the three site levels, MFA, god mode, contributions via PR, then paid GPU hours |
+| [site-levels-requirements.md](site-levels-requirements.md) | I make friends. Level 1 the Robot Bazaar (Workshop, Station, Robot, Locker, Shelf), Level 2 the lab, Level 0 god mode held by the owner alone. [Slideshow](site-levels/index.html) |
 | [jetracer-deployment-plan.md](jetracer-deployment-plan.md) | Ten steps to get a trained policy driving the real car |
 | [tf-model-jetson-deployment-guide.md](tf-model-jetson-deployment-guide.md) | The sim/real input and action contracts, testing, and sim changes for transfer |
 | [csi-camera-observation-guide.md](csi-camera-observation-guide.md) | Putting the CSI camera on the learning loop |

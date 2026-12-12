@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
 using System;
 using System.Runtime.InteropServices;
@@ -52,8 +53,46 @@ public static class RosBootstrap
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     static void Apply()
     {
+        SceneManager.sceneLoaded -= DropRosOnSentisScene;
+        SceneManager.sceneLoaded += DropRosOnSentisScene;
+        // ROSConnection.instance creates the TCP prefab if the scene has none.
+        // A Sentis scene (name ends with "-sentis") or --no-ros must not do that:
+        // the policy runs in the player and lockstep is not engaged.
+        if (SkipRos())
+        {
+            Debug.Log("[RosBootstrap] sentis scene or --no-ros: not creating ROSConnection.");
+            TunePerformance();
+            return;
+        }
         ApplyCommandLineOverrides();
         TunePerformance();
+    }
+
+    static bool SkipRos()
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--no-ros") return true;
+        }
+#if UNITY_EDITOR
+        var editing = UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene();
+        if (editing.IsValid() && editing.name.EndsWith("-sentis")) return true;
+#endif
+        var active = SceneManager.GetActiveScene();
+        return active.IsValid() && active.name.EndsWith("-sentis");
+    }
+
+    static void DropRosOnSentisScene(Scene scene, LoadSceneMode mode)
+    {
+        if (!scene.name.EndsWith("-sentis")) return;
+        var found = Object.FindObjectsByType<ROSConnection>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < found.Length; i++)
+        {
+            if (found[i] != null) Object.Destroy(found[i].gameObject);
+        }
+        if (found.Length > 0)
+            Debug.Log($"[RosBootstrap] removed {found.Length} ROSConnection object(s) from {scene.name}.");
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]

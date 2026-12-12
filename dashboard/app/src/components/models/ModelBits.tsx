@@ -18,6 +18,9 @@ export const METRIC_LABELS: Record<string, string> = {
   mean_return: 'Mean return',
   mean_episode_length: 'Episode length',
   mean_reward_per_step: 'Reward per step',
+  goals_per_episode: 'Goals per episode',
+  goals_total: 'Goals (total)',
+  goals_last30: 'Goals (last 30 episodes)',
 };
 
 export function formatMetric(key: string, v: number | null | undefined): string {

@@ -4,7 +4,7 @@ Prepared from ``assets/jetracer.xml`` (converted from
 ``robots/jetracer/jetracer.urdf``) with:
 - IMU sensors on ``imu`` site + ``floating_base_joint``;
 - position PD actuators on the front steering knuckles (+/-17 deg);
-- velocity actuators on the rear driven wheels (up to 35 rad/s);
+- velocity actuators on the rear driven wheels (policy scale 50 rad/s; hardware no-load ~35);
 - high-grip tire contact parameters on all four wheel collision geoms.
 """
 from __future__ import annotations
@@ -39,7 +39,10 @@ BODY_COLLISIONS = ("chassis_link_collision", "laser_link_collision")
 
 WHEEL_RADIUS = 0.03175
 MAX_STEER_RAD = 0.2967  # 17 deg, from Waveshare teb_local_planner_params.yaml
-MAX_WHEEL_VEL = 35.0    # ~333 rpm no-load (1:30 encoder gearmotors)
+# Policy drive scale / clip match Unity MuJoCoCarDriver.maxWheelVel (50) and
+# SharedDriveActionCfg in env_cfgs.py. Hardware no-load ~35 rad/s is lower;
+# keep the sim/action contract aligned with the Unity gym, not the nameplate.
+MAX_WHEEL_VEL = 50.0
 INIT_HEIGHT = WHEEL_RADIUS + 0.002
 
 # MG996R steering servo (~0.9 N*m) and rear gearmotors (~1.0 N*m).

@@ -17,6 +17,7 @@ import { decide as labDecide, edit as labEdit, proposalId as labProposalId } fro
 import { setQueuePaused } from './api/queue';
 import { deleteModel } from './api/models';
 import { Context as ApiContext } from './api/runs';
+import { mountAuth } from './auth';
 
 
 // ----------------------------------------------------------------
@@ -322,6 +323,7 @@ export const createServer = (config): express.Application => {
 
   app.use(bodyParser.urlencoded({ extended: true }));
   app.use(bodyParser.json());
+  mountAuth(app);
 
   // The new app (dashboard/app, built to app/dist) and its API. Mounted ahead of
   // the static handler below, which would otherwise serve app/ as source files.

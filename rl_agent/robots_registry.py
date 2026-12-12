@@ -195,6 +195,16 @@ def robots_dirs() -> list[Path]:
     return out
 
 
+def experiments_enabled(manifest: dict | None) -> bool:
+    """False only when the manifest sets ``experiments.enabled: false``.
+
+    Missing means new A/B experiments may be proposed and started. A run
+    that has already started is left alone.
+    """
+    block = (manifest or {}).get("experiments")
+    return not (isinstance(block, dict) and block.get("enabled") is False)
+
+
 def validate_manifest(doc: dict, source: str = "<manifest>") -> dict:
     for key in REQUIRED_FIELDS:
         if key not in doc or doc[key] in (None, ""):

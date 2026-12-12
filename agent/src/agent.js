@@ -8,6 +8,7 @@ import { streamChat } from './openai.js';
 import { loadSettings } from './settings.js';
 import { fileForViewer, previewChange } from './workspace.js';
 import { jobUpdates, noteContext, noteJobs, updatesBlock, watchedJobs } from './jobs.js';
+import { GOD_TOOLS, PRODUCTION_TOOLS, roleNote, toolsForRole } from './role.js';
 
 const MAX_RESULT_CHARS = 24_000;
 const UI_RESULT_CHARS = 6_000;
@@ -19,11 +20,13 @@ export const CONTEXT_TAG = 'page_context';
 export const FILE_TAG = 'attached_file';
 export const SUMMARY_TAG = 'conversation_summary';
 export const COMPACT_ACK = 'Understood. I have the summary of our earlier conversation and will continue from it.';
+/** Hidden assistant note so a chat that now ends on the fork point still starts a fresh turn. */
+export const FORK_ACK = 'Understood. Messages after this point were archived; I will continue from here.';
 export const MODES = ['agent', 'ask', 'plan'];
 const HIDDEN_USER_TEXT = new RegExp(`^<(${CONTEXT_TAG}|${FILE_TAG}|${SUMMARY_TAG})[\\s>]`);
 
 const MODE_NOTES = {
-  agent: 'Mode: Agent. Use any tool; the ones that change things wait for approval unless the user turned on auto-run. Code edits (edit_file, write_file, delete_file) always wait for approval.',
+  agent: 'Mode: Agent. Use any tool; the ones that change things wait for approval unless the user turned on auto-run. Code edits (edit_file, write_file, delete_file) and host shell (run_command) always wait for approval.',
   ask: "Mode: Ask. Only read-only tools are available. Answer and explain; don't propose to run or change anything unless asked how.",
   plan: 'Mode: Plan. Only read-only tools are available. Investigate first, then reply with a concrete, numbered plan: what to change or run, in what order, which files, jobs or designs it touches, and how to check it worked. Track the steps with todo_write. Don\'t carry the plan out; the user switches to Agent mode for that.',
 };
@@ -211,6 +214,86 @@ export function rewind(session, turn) {
   dropAgent(session.id);
 }
 
+/** Blocks that close the previous assistant turn, so a fork keeps them with that turn. */
+const PRIOR_RESULT = new Set(['tool_result', 'web_search_tool_result', 'web_fetch_tool_result']);
+
+/**
+ * Split `messages` at user turn `turn` (the same index rewind uses).
+ * `above` keeps that message and everything before it; `below` keeps it and everything after.
+ * Tool results that share the message stay on the earlier side, so a call is never split from its result.
+ * The message's own text stays on the kept side either way. Returns deep copies; the cut is what to archive.
+ */
+export function forkMessages(messages, turn, keep) {
+  if (keep !== 'above' && keep !== 'below') {
+    throw Object.assign(new Error('keep must be above or below'), { status: 400 });
+  }
+  const starts = turnStarts(messages);
+  if (!Number.isInteger(turn) || turn < 0 || turn >= starts.length) {
+    throw Object.assign(new Error(`no message ${turn} to fork at`), { status: 400 });
+  }
+  const at = starts[turn];
+  const msg = messages[at];
+  const prior = [];
+  const point = [];
+  for (const block of msg.content) (PRIOR_RESULT.has(block.type) ? prior : point).push(block);
+  if (!point.length) throw Object.assign(new Error('nothing to keep at this message'), { status: 400 });
+  const head = messages.slice(0, at);
+  const tail = messages.slice(at + 1);
+  let kept;
+  let cut;
+  if (keep === 'above') {
+    kept = [...head, msg];
+    cut = tail;
+  } else {
+    const earlier = head.slice();
+    if (prior.length) {
+      const last = earlier[earlier.length - 1];
+      if (last?.role === 'user') earlier[earlier.length - 1] = { ...last, content: [...last.content, ...prior] };
+      else earlier.push({ role: 'user', content: prior });
+    }
+    kept = [{ ...msg, content: point }, ...tail];
+    cut = earlier;
+  }
+  if (!cut.length) {
+    throw Object.assign(new Error(
+      keep === 'above' ? 'nothing below this message to archive' : 'nothing above this message to archive',
+    ), { status: 400 });
+  }
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  return { kept: clone(kept), cut: clone(cut) };
+}
+
+/**
+ * Keep one side of `session` and move the other into `archive` (a new session that already has an id).
+ * The fork-point message stays in `session`. Keeping the earlier side adds a short assistant note so the
+ * next message starts a new turn instead of joining the one that was forked.
+ */
+export function applyFork(session, archive, { turn, keep }) {
+  const { kept, cut } = forkMessages(session.messages, turn, keep);
+  const holds = keep === 'above' ? 'below' : 'above';
+  const sourceTitle = (session.title || 'Untitled').trim() || 'Untitled';
+  archive.title = `${holds === 'above' ? 'Earlier' : 'Later'}: ${sourceTitle}`.slice(0, 120);
+  archive.archived = true;
+  archive.forkedFrom = session.id;
+  archive.sourceTitle = sourceTitle;
+  archive.holds = holds;
+  archive.messages = cut;
+  archive.usage = {};
+  for (const key of ['model', 'mode', 'web', 'autoRun']) {
+    if (session[key] !== undefined) archive[key] = session[key];
+  }
+  if (session.params) archive.params = JSON.parse(JSON.stringify(session.params));
+  if (session.jobs) archive.jobs = JSON.parse(JSON.stringify(session.jobs));
+  session.messages = kept;
+  if (keep === 'above') {
+    session.messages.push({ role: 'assistant', content: [{ type: 'text', text: FORK_ACK }] });
+    session.todos = [];
+  }
+  delete session.context;
+  session.forks = [...(session.forks || []), { id: archive.id, title: archive.title, holds }];
+  dropAgent(session.id);
+}
+
 /** The history with a cache breakpoint on its last block, without touching the stored copy. */
 function withCacheBreakpoint(messages) {
   const out = messages.slice();
@@ -262,10 +345,11 @@ async function prepare(session, tools) {
   const info = await modelInfo(session.model);
   const params = requestParams(info, session.params?.effort ?? session.effort);
   const cursor = info.engine === 'cursor' ? cursorSelection(info, session.params) : null;
-  const listed = toolsForMode(await tools.listTools(), session.mode);
+  const listed = toolsForRole(toolsForMode(await tools.listTools(), session.mode), session.role, session.godMode);
   const byName = new Map([...listed, TODO_TOOL].map((t) => [t.name, t]));
   const modelTools = [...toModelTools([...listed, TODO_TOOL]), ...(session.web && info.web ? WEB_TOOLS : [])];
-  return { info, params, cursor, listed, byName, modelTools, system: systemPrompt(listed, session.mode, webNote(session.web, info.web)) };
+  const web = `${webNote(session.web, info.web)}\n\n${roleNote(session.role)}`;
+  return { info, params, cursor, listed, byName, modelTools, system: systemPrompt(listed, session.mode, web) };
 }
 
 /** Replace the history with a model-written summary, keeping usage and to-dos. */
@@ -330,7 +414,11 @@ async function runTool(call, { session, byName, tools, emit, approve, signal }) 
   const gated = needsApproval(tool) && !preview?.error && (tool?.alwaysAsk || !(session.autoRun && session.mode === 'agent'));
   emit({ type: 'tool_call', id: call.id, name: call.name, input: call.input, approval: gated ? 'pending' : 'auto', ...(preview && !preview.error ? { preview } : {}) });
   let out;
-  if (!tool) {
+  if (GOD_TOOLS.has(call.name) && !session.godMode) {
+    out = { text: 'set_lab_auth is only available in god mode.', isError: true };
+  } else if (session.role === 'user' && PRODUCTION_TOOLS.has(call.name)) {
+    out = { text: `${call.name} is not available for a user. Open a pull request with create_pull_request instead.`, isError: true };
+  } else if (!tool) {
     out = { text: `${call.name} isn't available${session.mode === 'agent' ? '' : ` in ${session.mode} mode; the user can switch to Agent mode for it`}.`, isError: true };
   } else if (preview?.error) {
     out = { text: preview.error, isError: true };
@@ -342,7 +430,8 @@ async function runTool(call, { session, byName, tools, emit, approve, signal }) 
     out = { text: 'The user declined this tool call. Ask what they would like instead.', isError: true };
   } else {
     try {
-      out = await tools.callTool(call.name, call.input);
+      const args = GOD_TOOLS.has(call.name) ? { ...call.input, lab_token: session.labToken || '' } : call.input;
+      out = await tools.callTool(call.name, args);
     } catch (e) {
       out = { text: `Tool failed: ${e.message}`, isError: true };
     }

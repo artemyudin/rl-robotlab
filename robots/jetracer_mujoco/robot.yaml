@@ -24,13 +24,17 @@ course_label: Task
 iter_label: Max iters
 default_job_types: [TRAIN, EVAL, EXPORT, VIDEO]
 
+# Actor obs = donut_no_hint / Jetson contract: speed + sideslip + 29 rays.
 deploy_shapes:
-  "Mjlab-Real2SimFences-Flat-JetRacer": [34, 2]
+  "Mjlab-Real2SimFences-Flat-JetRacer": [31, 2]
+  "Mjlab-TrackOval-Flat-JetRacer": [31, 2]
+  "Mjlab-TrackChicane-Flat-JetRacer": [31, 2]
+  "Mjlab-WCourse-Flat-JetRacer": [31, 2]
 supports:
   eval: true
   export: true
   video: true
-  weakness_map: false
+  weakness_map: true
   demos: false
   unity_clients: false
   reward_specs: false
@@ -47,4 +51,6 @@ curriculum:
   carry_atomic: true
   carry_same_task: true
   early_stop: false
-  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]
+  # goals_*: W-course only (gated tracks). goals_total grows with eval size
+  # (envs x steps); goals_last30 is the gate count over the last 30 episodes.
+  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step, goals_per_episode, goals_total, goals_last30]

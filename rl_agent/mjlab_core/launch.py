@@ -39,6 +39,12 @@ class LaunchConfig:
     exp_design_env: str = "MJLAB_EXPERIMENT_DESIGN"
     reward_design_env: str = "MJLAB_REWARD_DESIGN"
     warm_start_env: str = "MJLAB_WARM_START"
+    eval_video: bool = True
+    eval_clip_interval: int = 500
+    eval_clip_seconds: float = 5.0
+    eval_stop_on_done: bool = False
+    eval_camera: dict | None = None
+    eval_clip_size: tuple = (640, 480)
 
 
 def setting(job, key, defaults):
@@ -63,13 +69,15 @@ def steps_per_iteration(job, cfg: LaunchConfig):
     return job.get("num_steps_per_env") or cfg.steps_per_iteration
 
 
-def design_env(cfg: LaunchConfig, reward_design_file=None, experiment_design_file=None, train=True):
+def design_env(cfg: LaunchConfig, reward_design_file=None, experiment_design_file=None, train=True, demo_path=None):
     env = {}
     if experiment_design_file is not None and cfg.cfg_hook is not None:
         env[cfg.rl_hook_env] = f"{cfg.cfg_hook}:apply_agent"
         env[cfg.exp_design_env] = str(experiment_design_file)
     if train and reward_design_file is not None:
         env[cfg.reward_design_env] = str(reward_design_file)
+    if train and demo_path:
+        env["MJLAB_DEMO_PATH"] = str(demo_path)
     if train and cfg.cfg_hook is not None and (reward_design_file is not None or experiment_design_file is not None):
         env[cfg.cfg_hook_env] = f"{cfg.cfg_hook}:apply"
     return env
@@ -145,7 +153,7 @@ def iteration_offset(job):
 
 
 def train_command(job, attempt, cfg: LaunchConfig, resume_from=None,
-                  reward_design_file=None, experiment_design_file=None):
+                  reward_design_file=None, experiment_design_file=None, demo_path=None):
     total = iteration_offset(job) + positive_int(job, "max_iterations", cfg.defaults)
     if is_unity(job, cfg) and cfg.unity_train_script is not None:
         trainer = ["python", str(cfg.unity_train_script)]
@@ -158,7 +166,7 @@ def train_command(job, attempt, cfg: LaunchConfig, resume_from=None,
         "--agent.logger", "tensorboard",
         "--agent.run-name", run_name(job, attempt),
     ]
-    env = design_env(cfg, reward_design_file, experiment_design_file)
+    env = design_env(cfg, reward_design_file, experiment_design_file, demo_path=demo_path)
     stage = stage_settings.env_for(job)
     if stage:
         if cfg.cfg_hook is None:
@@ -220,7 +228,7 @@ def export_command(job, checkpoint, onnx_path, cfg: LaunchConfig):
     ]
 
 
-def eval_command(job, checkpoint, out_json, script, cfg: LaunchConfig):
+def eval_command(job, checkpoint, out_json, script, cfg: LaunchConfig, traces_out=None, video_dir=None, log_dir=None):
     checkpoint_iteration(checkpoint)
     argv = [
         "python", str(script), mjlab_task_id(job, cfg),
@@ -229,6 +237,26 @@ def eval_command(job, checkpoint, out_json, script, cfg: LaunchConfig):
         "--steps", str(positive_int(job, "eval_steps", cfg.defaults)),
         "--out", str(out_json),
     ]
+    if traces_out is not None:
+        argv += ["--traces-out", str(traces_out)]
+    if log_dir is not None:
+        argv += ["--log-dir", str(log_dir)]
+    if video_dir is not None:
+        interval = job.get("clip_interval") or cfg.eval_clip_interval
+        argv += [
+            "--video-dir", str(video_dir),
+            "--clip-interval", str(int(interval)),
+            "--clip-seconds", str(float(cfg.eval_clip_seconds)),
+            "--clip-width", str(int(cfg.eval_clip_size[0])),
+            "--clip-height", str(int(cfg.eval_clip_size[1])),
+        ]
+        if cfg.eval_stop_on_done:
+            argv.append("--stop-on-done")
+        if cfg.eval_camera:
+            argv += [
+                "--camera-distance", str(cfg.eval_camera["distance"]),
+                "--camera-elevation", str(cfg.eval_camera["elevation"]),
+            ]
     if job.get("eval_fallen_probability") is not None:
         argv += ["--fallen-probability", str(float(job["eval_fallen_probability"]))]
     return argv

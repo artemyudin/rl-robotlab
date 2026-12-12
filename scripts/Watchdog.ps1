@@ -84,7 +84,7 @@
     that signals a silent hang. Default 6 (=> ~3 min at the default poll).
 
 .PARAMETER NumEnvs
-    --num-envs for the relaunched trainer. Default 2.
+    --num-envs for the relaunched trainer. Default 1 (matches Start-Clients.ps1).
 
 .PARAMETER MaxAutoResumesPerJob
     Per-job cap on FAILED-with-checkpoint auto-resumes (see DESCRIPTION).
@@ -110,7 +110,7 @@ param(
     [int]$SlowCollectThreshold = 2,
     [int]$SilentHangPolls = 6,
     [int]$TailLines = 600,
-    [int]$NumEnvs = 2,
+    [int]$NumEnvs = 1,
     [int]$MaxAutoResumesPerJob = 2,
     [int]$RosBasePort = 10000,
     [int]$PortProbeAttempts = 6,

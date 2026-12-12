@@ -40,15 +40,22 @@ export function EvalDialog({ models, onClose, onQueued }: { models: ModelSummary
   const [end, setEnd] = useState('');
   const [envs, setEnvs] = useState('');
   const [steps, setSteps] = useState('');
+  const [startMode, setStartMode] = useState('');
+  const [startPositions, setStartPositions] = useState('');
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [launched, setLaunched] = useState(false);
+  const trackStart = mjlab && !!robots?.find((r) => r.id === robot)?.supports?.weakness_map;
 
   const designStages = (id: string | null | undefined) => opts?.experiment_designs.find((d) => d.id === id)?.stages ?? 0;
   const stages = experiment ? designStages(experiment) : Math.max(0, ...models.map((m) => designStages(m.experiment_design?.id)));
 
   const spec = (m: ModelSummary): LaunchSpec => mjlab
-    ? { robot, job_type: 'EVAL', model_id: m.id, eval_num_envs: envs || undefined, eval_steps: steps || undefined }
+    ? {
+      robot, job_type: 'EVAL', model_id: m.id, eval_num_envs: envs || undefined, eval_steps: steps || undefined,
+      start_mode: trackStart && startMode ? startMode : undefined,
+      start_positions: trackStart && startPositions.trim() ? startPositions.trim() : undefined,
+    }
     : {
       robot, job_type: 'EVAL', model_id: m.id, num_trials: trials, num_eval_episodes: episodes || undefined,
       course_type: course || undefined, model_type: modelType || undefined, gym_id: gym || undefined,
@@ -127,6 +134,30 @@ export function EvalDialog({ models, onClose, onQueued }: { models: ModelSummary
           <Field label="Steps" hint="Blank: 1000 control steps">
             <Input type="number" min={1} value={steps} onChange={(e) => setSteps(e.target.value)} placeholder="1000" />
           </Field>
+          {trackStart && (
+            <>
+              <Field label="Start location" hint="Optional: override where episodes reset on the track">
+                <Select value={startMode} onChange={(e) => setStartMode(e.target.value)}>
+                  <option value="">Track default (spawn)</option>
+                  <option value="uniform">Random along track</option>
+                  <option value="goals">Specific goal gates</option>
+                  <option value="lap_fractions">Specific lap fractions</option>
+                </Select>
+              </Field>
+              {(startMode === 'goals' || startMode === 'lap_fractions') && (
+                <Field
+                  label={startMode === 'goals' ? 'Goal numbers' : 'Lap fractions'}
+                  hint={startMode === 'goals' ? 'Comma-separated 1-based goals (e.g. 1, 10, 25)' : 'Comma-separated 0–1 fractions (e.g. 0, 0.25, 0.5)'}
+                >
+                  <Input
+                    value={startPositions}
+                    onChange={(e) => setStartPositions(e.target.value)}
+                    placeholder={startMode === 'goals' ? '1, 10, 25' : '0.0, 0.25, 0.5, 0.75'}
+                  />
+                </Field>
+              )}
+            </>
+          )}
         </div>
       ) : !opts ? (
         <div className="grid place-items-center py-10"><Spinner /></div>

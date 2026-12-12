@@ -1703,6 +1703,15 @@ def main(
     # behavior is bit-identical with or without these calls.
     _startup_timings = []
     _phase_state = {"label": None, "t0": time.time()}
+    # Startup labels -> the job's dashboard phase; anything else is
+    # "starting" (env spawn, network/agent/Reverb build, first reset).
+    _STARTUP_JOB_PHASE = {
+        "expert_tfrecord_load": "loading_demos",
+        "demo_prefill": "loading_demos",
+        "bc_pretrain": "bc_pretrain",
+        "initial_collect": "initial_collect",
+        "first_eval": "eval",
+    }
 
     def _phase(label):
         now = time.time()
@@ -1711,6 +1720,9 @@ def main(
                 (_phase_state["label"], now - _phase_state["t0"]))
         _phase_state["label"] = label
         _phase_state["t0"] = now
+        if label is not None:
+            set_job_phase(job_id, _STARTUP_JOB_PHASE.get(
+                label.split(" ")[0], "starting"))
 
     def _dump_startup_timings():
         # Close the final open phase, then print a padded table.
@@ -3432,6 +3444,7 @@ def main(
     rollout_viz = get_viz()
 
     _dump_startup_timings()
+    set_job_phase(job_id, "training")
 
     # ---- Demo/online batch-composition probe (two-table mode only) ------
     # One-shot empirical check that the mixed sampler actually draws
@@ -3704,6 +3717,7 @@ def main(
             # was written.
             eval_cycle_start = time.time()
             percent_complete = step / num_iterations
+            set_job_phase(job_id, "eval")
             print(f"EVAL CYCLE begin: train_step={step} "
                   f"iter={curr_iteration + 1}/{num_iterations} "
                   f"percent={percent_complete * 100:.1f}%",
@@ -3876,6 +3890,7 @@ def main(
             # ~_eval_train_ratio x this eval's wall-clock of training.
             last_eval_duration = eval_cycle_elapsed
             train_time_since_eval = 0.0
+            set_job_phase(job_id, "training")
             print(f"EVAL CYCLE end:   train_step={step} "
                   f"iter={curr_iteration + 1}/{num_iterations} "
                   f"elapsed_sec={eval_cycle_elapsed:.2f} "
@@ -3901,6 +3916,15 @@ def main(
             update_job(job_id, 100.0, "percent_complete")
         except Exception as _e:  # noqa: BLE001
             print(f"main: final percent_complete=100 write failed: {_e}", flush=True)
+        # Ensure at least one saved model exists on disk + job["location"]
+        # even if skip_first_eval was set and no eval beat max_avg_return
+        # (e.g. short experiment runs).
+        if job_id and db.models.find_one({"job_id": str(job_id)}) is None:
+            try:
+                _save_best_model(int(train_step.numpy()),
+                                 {"AverageReturn": float(returns[-1][0]) if returns else 0.0})
+            except Exception as _e:  # noqa: BLE001
+                print(f"main: fallback final model save failed: {_e}", flush=True)
         car_clips.finish()
     rb_observer.close()
     # In multi-env mode rb_observer is the fan-out wrapper; expert_observer
@@ -4675,6 +4699,27 @@ def load_saved_model(policy_type, version=None, path=None, job_id="",
         raise
 
     save_results_to_db(path, results)
+    if job_id and isinstance(results, dict) and results.get("returns"):
+        def _mean_non_none(xs):
+            vals = [float(x) for x in (xs or []) if x is not None]
+            return sum(vals) / len(vals) if vals else None
+        eval_results = {
+            "score": _mean_non_none(results.get("returns")),
+            "goals_per_episode": _mean_non_none(results.get("avg_goals_per_episode")),
+            "speed": _mean_non_none(results.get("avg_speeds")),
+            "episode_length": _mean_non_none(results.get("episode_lengths")),
+            "num_trials": len(results.get("returns") or []),
+        }
+        eval_results = {k: v for k, v in eval_results.items() if v is not None}
+        if eval_results:
+            try:
+                fields = {"eval_results": eval_results}
+                if "score" in eval_results:
+                    fields["mean_reward"] = round(float(eval_results["score"]), 4)
+                db.jobs.update_one({"_id": job_id}, {"$set": fields})
+            except Exception as _e:  # noqa: BLE001
+                print(f"load_saved_model: failed to write eval_results on job {job_id}: {_e}",
+                      flush=True)
 
 # ---------------------------------------------------------------- *
 # Spec compatibility plumbing
@@ -5038,6 +5083,12 @@ def add_model(path, robot_type, model_type, training_iterations, avg_return=None
             # (run backfill_global_best.py to populate them).
             "is_global_best": bool(is_global_best),
         })
+    if job_id is not None and is_global_best:
+        try:
+            db.jobs.update_one({"_id": job_id}, {"$set": {"location": path}})
+        except Exception as _e:  # noqa: BLE001
+            print(f"add_model: failed to stamp location on job {job_id}: {_e}",
+                  flush=True)
 
 def save_results_to_db(path, results, stage_idx=None, stage_geometry=None):
     """Persist an EVAL run's per-trial samples to db.leaderboard_scores.
@@ -5187,15 +5238,16 @@ def get_jobs():
     _last_queue_gate_reason = None
     is_not_started = {"status": "NOT_STARTED"}
     is_in_progress = {"status": "IN_PROGRESS"}
-    # Drain the queue in a predictable FIFO order by creation time so the
-    # "next" job picked up after one pauses/finishes is the oldest queued
-    # one, not an arbitrary Mongo natural-order pick. create_date is
-    # stamped at job creation; jobs missing it (legacy) sort first under
-    # ascending order, which is fine.
-    jobs = db.jobs.find({
-        "$and": [{"$or": [is_not_started, is_in_progress]},
-                 job_queue.robot_filter(job_queue.DEFAULT_ROBOT)],
-    }).sort("create_date", 1)
+    # Drain the queue in shared queue_order (normal jobs FIFO, then
+    # priority="idle" jobs FIFO) so an older idle-priority experiment job
+    # never jumps ahead of a normal queued car job.
+    jobs = sorted(
+        db.jobs.find({
+            "$and": [{"$or": [is_not_started, is_in_progress]},
+                     job_queue.robot_filter(job_queue.DEFAULT_ROBOT)],
+        }),
+        key=job_queue.queue_order,
+    )
     debug_print(jobs)
     return jobs
 
@@ -5377,6 +5429,12 @@ def do_job(job, num_envs=1):
     _is_job_resume = _is_train_resume or _is_demo_resume
 
     update_job(job["_id"], "IN_PROGRESS")
+    # Initial dashboard phase; a TRAIN job's main() refines it from here.
+    set_job_phase(job["_id"], {
+        "DEMO": "collecting_demos",
+        "EVAL": "eval",
+        "BC_TRAINING_ONLY": "bc_pretrain",
+    }.get(job.get("job_type"), "starting"))
 
     # Clear any stale `ended_at` from a previous run of this job (a
     # re-queue, resume, or crash-recovery). Without this, the dashboard's
@@ -6136,6 +6194,10 @@ def do_job(job, num_envs=1):
         # Bare-name sibling import; see reward_designs import note above.
         from experiment_designs import apply_to_main_kwargs as _apply_ed
         main_kwargs = _apply_ed(experiment_design_doc, base_kwargs)
+        # An A/B experiment sets a shared budget across every arm; never let
+        # an experiment_design's hardcoded num_iterations override it.
+        if job.get("experiment_id") and job.get("num_iterations") not in (None, ""):
+            main_kwargs["num_iterations_val"] = num_iterations
         print(
             f"do_job: skip_first_eval="
             f"{bool(main_kwargs.get('skip_first_eval_val'))}",
@@ -6937,6 +6999,23 @@ def update_job(id, value, field_name="status"):
     myquery = { "_id": id }
     newvalues = { "$set": { field_name: value } }
     db.jobs.update_one(myquery, newvalues)
+
+
+def set_job_phase(job_id, phase):
+    """Record what a running job is doing right now, for the dashboard's
+    phase badge (headless runs show nothing else): starting,
+    loading_demos, bc_pretrain, initial_collect, training, eval,
+    collecting_demos. Silent and never raises; a missed write only
+    leaves the badge one phase behind."""
+    if not job_id:
+        return
+    try:
+        db.jobs.update_one(
+            {"_id": job_id},
+            {"$set": {"phase": phase,
+                      "phase_at": datetime.datetime.utcnow()}})
+    except Exception as e:  # noqa: BLE001
+        print(f"set_job_phase({phase!r}) failed: {e}", flush=True)
 
 
 def _get_job_lifecycle_state(job_id):

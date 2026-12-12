@@ -66,7 +66,9 @@ function Get-WtHostStateFile {
 # supervisor we're tracking. Stored fields:
 #   pid:      the PID to kill
 #   index:    actor index (informational; used in Stop-Stack output)
-#   exe:      target Unity .exe path (informational)
+#   exe:      target binary / script path (informational)
+#   role:     'unity' (gym client) or 'agent' (SMART-E bridge). Stop-Clients
+#             only tears down unity; Stop-Stack stops both unless -KeepAgent.
 #   started:  ISO-8601 timestamp at registration
 #   kind:     'supervisor' marker; lets the cleanup code defend
 #             against PID re-use when the original supervisor has
@@ -76,12 +78,15 @@ function Register-Supervisor {
     param(
         [int]$ProcessId = $PID,
         [int]$Index = -1,
-        [string]$Exe = ''
+        [string]$Exe = '',
+        [ValidateSet('unity', 'agent')]
+        [string]$Role = 'unity'
     )
     $entry = [ordered]@{
         pid     = $ProcessId
         index   = $Index
         exe     = $Exe
+        role    = $Role
         started = (Get-Date).ToString('o')
         kind    = 'supervisor'
     }
@@ -110,6 +115,11 @@ function Unregister-Supervisor {
 # innocent). Stale .json files are removed as a side effect so the
 # state dir doesn't accumulate cruft over time.
 function Get-RegisteredSupervisors {
+    param(
+        # When set, only return supervisors with this role ('unity' or 'agent').
+        # Empty / omitted = every live supervisor (legacy callers).
+        [string]$Role = ''
+    )
     $dir = Get-SupervisorsDir
     $entries = @()
     foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
@@ -137,10 +147,14 @@ function Get-RegisteredSupervisors {
             Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
             continue
         }
+        # Pre-role registrations (Unity only) count as unity.
+        $role = if ($raw.role) { [string]$raw.role } else { 'unity' }
+        if ($Role -and $role -ne $Role) { continue }
         $entries += [pscustomobject]@{
             ProcessId = [int]$raw.pid
             Index     = if ($null -ne $raw.index)   { [int]$raw.index } else { -1 }
             Exe       = if ($null -ne $raw.exe)     { [string]$raw.exe } else { '' }
+            Role      = $role
             Started   = if ($null -ne $raw.started) { [string]$raw.started } else { '' }
         }
     }
@@ -262,14 +276,38 @@ function Exit-LaunchSlot {
     }
 }
 
-# Wipe the entire state dir. Called at the start of a fresh
-# Start-Clients run (so a previous run's stale entries can't confuse
-# the next Stop-Stack).
+# Wipe stack-state. By default clears everything (legacy). Pass
+# -KeepRoles agent so a Unity client relaunch does not drop the SMART-E
+# supervisor registration (Start-Clients / RunNClients use that).
 function Clear-StackState {
+    param(
+        [string[]]$KeepRoles = @()
+    )
     $root = Get-StackStateDir
-    if (Test-Path -LiteralPath $root) {
+    if (-not (Test-Path -LiteralPath $root)) { return }
+
+    if (-not $KeepRoles -or $KeepRoles.Count -eq 0) {
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+        return
     }
+
+    # Selective: keep supervisor files whose role is in KeepRoles; drop
+    # unity registrations, wt-host, and launch.lock (Unity-only).
+    $dir = Get-SupervisorsDir
+    foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
+        $raw = $null
+        try {
+            $raw = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        } catch {
+            Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
+            continue
+        }
+        $role = if ($raw -and $raw.role) { [string]$raw.role } else { 'unity' }
+        if ($KeepRoles -contains $role) { continue }
+        Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue
+    }
+    Clear-WtHostPid
+    Exit-LaunchSlot
 }
 
 # Run a script block in a background job with a hard wall-clock

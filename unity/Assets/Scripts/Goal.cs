@@ -46,10 +46,10 @@ public class Goal : MonoBehaviour
 
     void OnTriggerEnter(Collider hit)
     {
-        Debug.Log("collided with " + hit.transform.gameObject.name);
+        // No per-contact Debug.Log: contact spam fills Player.log and adds
+        // host memory pressure under long training runs.
         if (IsCar(hit))
         {
-           Debug.Log("set goal zz complete to true");
            goalComplete=true;
         }
     }

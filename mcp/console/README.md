@@ -62,6 +62,7 @@ Health probe for k8s: `GET /health`. MCP endpoint: `POST /mcp` (stateless Stream
 | Releases / gym builds | `list_releases`, `list_gym_builds`, `package_gym`, `rebuild_gym_inplace`, `add_gym_to_release`, `delete_release_asset` |
 | Unity clients | `get_unity_clients`, `set_unity_clients`, `set_unity_headless` |
 | Media | `review_media` |
+| Auth | `set_lab_auth` (recreates the dashboard so the sign-in page follows `DASHBOARD_AUTH_ENABLED`) |
 
 `set_unity_headless` flips Unity / MuJoCo gym clients between windowed and `-batchmode` via `/set_desired_gym` (supervisors relaunch within ~10 s). `set_unity_clients` changes count + trainer `--num-envs`. `rebuild_gym_inplace` builds `unity`/`unity6.6` and mirrors over an existing gym folder so a paused job keeps the same `gym_file_path`.
 

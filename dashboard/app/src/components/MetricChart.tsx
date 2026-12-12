@@ -30,6 +30,20 @@ export function smooth(values: number[], weight: number): number[] {
   });
 }
 
+/** Decimals needed to show a difference of `span` (0 for spans of 1 or more). */
+function digitsFor(span: number): number {
+  if (!(span > 0) || !isFinite(span)) return 0;
+  return Math.min(8, Math.max(0, Math.ceil(-Math.log10(span) - 1e-9)));
+}
+
+/** Y tick labels with enough decimals that neighbouring ticks read differently. */
+export function tickLabels(ticks: number[]): string[] {
+  const need = ticks.length > 1 ? digitsFor(Math.abs(ticks[1] - ticks[0])) : 2;
+  const labels = ticks.map((t) => formatNumber(t, need));
+  // formatNumber shortens large values (1 decimal from 100, "k" from 1e4); fall back to plain decimals.
+  return new Set(labels).size === labels.length ? labels : ticks.map((t) => t.toFixed(need));
+}
+
 function useIsDark() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   useEffect(() => {
@@ -99,7 +113,12 @@ export function MetricChart({
       series.push({ stroke: line.color, width: 1.75, points: { show: false }, spanGaps: true });
       main.push({ idx: data.length - 1, label: line.label, color: line.color });
     }
-    return { xs, data, series, bands, main };
+    // Readout decimals: two, or more when the plotted values barely vary.
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const m of main) for (const v of data[m.idx]) if (v != null && isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const valueDigits = Math.max(2, digitsFor(hi - lo) + 1);
+    return { xs, data, series, bands, main, valueDigits };
   }, [lines, smoothing, xLabel]);
 
   useEffect(() => {
@@ -123,7 +142,7 @@ export function MetricChart({
         scales: { x: { time: false } },
         axes: [
           { ...axisOpts, values: (_u, ticks) => ticks.map((t) => formatNumber(t, xDigits)) },
-          { ...axisOpts, size: 52, values: (_u, ticks) => ticks.map((t) => formatNumber(t)) },
+          { ...axisOpts, size: 60, values: (_u, ticks) => tickLabels(ticks) },
         ],
         hooks: {
           setCursor: [
@@ -162,7 +181,7 @@ export function MetricChart({
           {hover && <span>{xLabel} {formatNumber(hover.step, xDigits)}</span>}
           {readout.map((r) => (
             <span key={r.label} className="font-medium" title={r.label} style={{ color: lines.length > 1 ? r.color : undefined }}>
-              {formatNumber(r.value)}
+              {formatNumber(r.value, built.valueDigits)}
             </span>
           ))}
         </div>

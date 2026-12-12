@@ -1,0 +1,29 @@
+{
+  "source_scene": "unity6.6/Assets/Scenes/w-course-jetracer.unity",
+  "sim_units_per_meter": 17.6,
+  "axis": "mujoco_xy_from_unity_xz",
+  "tiles": [
+    {"kind": "Track_Curve_A_Flipped", "pos": [-1.76136363, 0, 0], "yaw": 3.14159274, "unity_pos": [-31, 0, 0], "unity_euler_y": 180},
+    {"kind": "Track_Curve_A_Flipped", "pos": [-1.75568187, 3.42386365, 0], "yaw": 0, "unity_pos": [-30.9000015, 0, 60.2600021], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [-2.88636351, 3.315341, 0], "yaw": 0, "unity_pos": [-50.7999992, 0, 58.3500023], "unity_euler_y": 0},
+    {"kind": "Track_Curve_A", "pos": [-4.02272701, 4.55681801, 0], "yaw": 3.14159274, "unity_pos": [-70.7999954, 0, 80.1999969], "unity_euler_y": 180},
+    {"kind": "Track_Straight", "pos": [-1.86931825, 5.69999981, 0], "yaw": 1.57079637, "unity_pos": [-32.9000015, 0, 100.32], "unity_euler_y": 90},
+    {"kind": "Track_Straight", "pos": [-0.75, 5.69886303, 0], "yaw": 1.57079637, "unity_pos": [-13.1999998, 0, 100.299995], "unity_euler_y": 90},
+    {"kind": "Track_Curve_A_Flipped", "pos": [0.43352282, 4.56818151, 0], "yaw": 3.14159274, "unity_pos": [7.63000202, 0, 80.3999939], "unity_euler_y": 180},
+    {"kind": "Track_Straight", "pos": [2.70113635, 3.35113621, 0], "yaw": 0, "unity_pos": [47.5400009, 0, 58.9799995], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [2.70113635, 2.23295474, 0], "yaw": 0, "unity_pos": [47.5400009, 0, 39.3000031], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [2.70113635, 1.11363649, 0], "yaw": 0, "unity_pos": [47.5400009, 0, 19.6000023], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [2.70113635, -0.0170454103, 0], "yaw": 0, "unity_pos": [47.5400009, 0, -0.299999237], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [2.70113635, -1.15909076, 0], "yaw": 0, "unity_pos": [47.5400009, 0, -20.3999977], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [2.70113635, -2.29545426, 0], "yaw": 0, "unity_pos": [47.5400009, 0, -40.3999977], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [2.70113635, -3.4204545, 0], "yaw": 0, "unity_pos": [47.5400009, 0, -60.2000008], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [2.70113635, -4.55113649, 0], "yaw": 0, "unity_pos": [47.5400009, 0, -80.1000061], "unity_euler_y": 0},
+    {"kind": "Track_Curve_A", "pos": [0.505681813, -0.0113636367, 0], "yaw": 0, "unity_pos": [8.90000057, 0, -0.200000003], "unity_euler_y": 0},
+    {"kind": "Track_Curve_A", "pos": [2.70624995, -4.43693161, 0], "yaw": 0, "unity_pos": [47.6300011, 0, -78.0899963], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [-0.767045379, -6.7045455, 0], "yaw": 1.57079637, "unity_pos": [-13.499999, 0, -118], "unity_euler_y": 90},
+    {"kind": "Track_Straight", "pos": [-1.84375, -6.7045455, 0], "yaw": 1.57079637, "unity_pos": [-32.4500008, 0, -118], "unity_euler_y": 90},
+    {"kind": "Track_Curve_A_Flipped", "pos": [-1.72727275, -4.42613649, 0], "yaw": 0, "unity_pos": [-30.4000015, 0, -77.9000015], "unity_euler_y": 0},
+    {"kind": "Track_Straight", "pos": [-2.86363649, -4.66477251, 0], "yaw": 0, "unity_pos": [-50.4000015, 0, -82.0999985], "unity_euler_y": 0},
+    {"kind": "Track_Curve_A", "pos": [-3.99999952, -3.41477251, 0], "yaw": 3.14159274, "unity_pos": [-70.3999939, 0, -60.0999985], "unity_euler_y": 180}
+  ]
+}
