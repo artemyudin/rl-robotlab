@@ -10,8 +10,9 @@ Server changes need a **dashboard container restart**; app changes need
 `cd dashboard/app; npm run build` and a browser reload.
 
 The app's pages: Home, Runs (queue, launch, per-run curves, logs and media),
-Compare, Models (and the leaderboard), Curricula, Design (gyms, reward and
-experiment designs, demos), Insights, Lab (SMART-E) and System. The old
+Compare, Models (and the leaderboard), Gyms (the collection, grouped by task),
+Curricula, Design (gyms, reward and experiment designs, demos), Insights, Lab
+(SMART-E) and System. The old
 Golden Layout pages are gone; their URLs (`/`, `/jobs`, `/logs`, `/weakness`,
 `/madscientist`, `/models`, `/analysis`, ...) redirect to the matching `/app`
 page.

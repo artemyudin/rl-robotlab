@@ -45,4 +45,11 @@ curriculum:
   carry_atomic: true
   carry_same_task: true
   early_stop: false
-  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step]
+  # stair_* come from rl_agent/g1/stair_metrics.py, only on the stairs task with
+  # stair_rise_scale > 0 (a gate on them fails, not passes, where they're absent).
+  gate_metrics: [fall_rate, mean_return, mean_episode_length, mean_reward_per_step, stair_treads_mean, stair_climb_rate]
+  # Applied by rl_agent/mjlab_core/stage_settings.py in training, gate evals and
+  # clips. Only Mjlab-Stairs-Flat-Unitree-G1 has a stair terrain to scale.
+  stage_settings:
+    stair_rise_scale: {type: number, min: 0, max: 1,
+                       doc: "Scale of every stair riser on the stairs task: 0 = flat lane, 0.5 = 0.09 m, 1 = full 0.18 m steps"}

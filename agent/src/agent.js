@@ -268,8 +268,53 @@ export function forkMessages(messages, turn, keep) {
  * The fork-point message stays in `session`. Keeping the earlier side adds a short assistant note so the
  * next message starts a new turn instead of joining the one that was forked.
  */
-export function applyFork(session, archive, { turn, keep }) {
-  const { kept, cut } = forkMessages(session.messages, turn, keep);
+/**
+ * Fork at stored message `at`. A user turn keeps the existing turn rules.
+ * Any other message stays on the kept side; tool results that belong to a
+ * call on that message stay with the earlier side.
+ */
+export function forkAtMessage(messages, at, keep) {
+  if (keep !== 'above' && keep !== 'below') {
+    throw Object.assign(new Error('keep must be above or below'), { status: 400 });
+  }
+  if (!Number.isInteger(at) || at < 0 || at >= messages.length) {
+    throw Object.assign(new Error(`no message ${at} to fork at`), { status: 400 });
+  }
+  const turn = turnStarts(messages).indexOf(at);
+  if (turn >= 0) return forkMessages(messages, turn, keep);
+
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  let kept;
+  let cut;
+  if (keep === 'above') {
+    kept = messages.slice(0, at + 1);
+    const next = messages[at + 1];
+    if (next && next.role === 'user') {
+      const prior = [];
+      const rest = [];
+      for (const block of next.content) (PRIOR_RESULT.has(block.type) ? prior : rest).push(block);
+      if (prior.length) kept = [...kept, { role: 'user', content: prior }];
+      cut = rest.length ? [{ ...next, content: rest }, ...messages.slice(at + 2)] : messages.slice(at + 2);
+    } else {
+      cut = messages.slice(at + 1);
+    }
+  } else {
+    kept = messages.slice(at);
+    cut = messages.slice(0, at);
+  }
+  if (!kept.length) throw Object.assign(new Error('nothing to keep at this message'), { status: 400 });
+  if (!cut.length) {
+    throw Object.assign(new Error(
+      keep === 'above' ? 'nothing below this message to archive' : 'nothing above this message to archive',
+    ), { status: 400 });
+  }
+  return { kept: clone(kept), cut: clone(cut) };
+}
+
+export function applyFork(session, archive, { turn, at, keep }) {
+  const { kept, cut } = Number.isInteger(at)
+    ? forkAtMessage(session.messages, at, keep)
+    : forkMessages(session.messages, turn, keep);
   const holds = keep === 'above' ? 'below' : 'above';
   const sourceTitle = (session.title || 'Untitled').trim() || 'Untitled';
   archive.title = `${holds === 'above' ? 'Earlier' : 'Later'}: ${sourceTitle}`.slice(0, 120);

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet } from '@tanstack/react-router';
 import {
-  Activity, Bot, FlaskConical, GitCompareArrows, Home, Layers, Moon, Palette, Server, Sparkles, Sun, Trophy, Waypoints,
+  Activity, Bot, Box, FlaskConical, GitCompareArrows, Home, Layers, Moon, Palette, Server, Sparkles, Sun, Trophy, Waypoints,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType } from 'react';
 import { api, keys } from '../lib/api';
@@ -24,6 +24,7 @@ const NAV: NavItem[] = [
   { to: '/runs', label: 'Runs', icon: Activity },
   { to: '/compare', label: 'Compare', icon: GitCompareArrows },
   { to: '/models', label: 'Models', icon: Trophy },
+  { to: '/gyms', label: 'Gyms', icon: Box },
   { to: '/curricula', label: 'Curricula', icon: Waypoints },
   { to: '/design', label: 'Design', icon: Palette },
   { to: '/insights', label: 'Insights', icon: Layers },

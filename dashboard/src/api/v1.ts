@@ -24,6 +24,7 @@ import { mountDesigns } from './designs';
 import { mountLab } from './lab';
 import { mountInsights } from './weakness';
 import { mountSkills } from './skills';
+import { mountGymCollection } from './gym_collection';
 import { mountSystem, readLogChunk } from './system';
 import { clipsOf, heroClip, iso, learnStrip, stagesFor, taskLabel } from './hangar';
 
@@ -923,6 +924,7 @@ export function createApiV1(ctx: Context): express.Router {
   mountDesigns(api, ctx, db);
   mountLab(api, ctx, db);
   mountSkills(api);
+  mountGymCollection(api, db);
   mountInsights(api, ctx, db);
   mountSystem(api, ctx, db, () => (ctx.desiredGyms ? ctx.desiredGyms() : {}));
 

@@ -914,6 +914,8 @@ const classicPost = <T,>(path: string, body: unknown) => classic<T>('POST', path
 export const api = {
   session: () => get<Session>('/session'),
   robots: () => get<{ robots: Robot[] }>('/robots').then((r) => r.robots),
+  gymCollection: (q: { robot?: string; task?: string; status?: string; q?: string } = {}) =>
+    get<GymCollection>('/gym-collection', q),
   hangar: () => get<{ robots: HangarRobot[] }>('/hangar').then((r) => r.robots),
   hangarClips: (robot: string) =>
     get<{ clips: HangarClip[]; pinned: { run_id: string; iteration: number | null } | null }>(`/hangar/${encodeURIComponent(robot)}/clips`),
@@ -1139,6 +1141,20 @@ export interface SkillDetail extends SkillSummary {
   cases: BenchCaseSummary[];
 }
 
+export interface GymCollectionTask { id: string; label: string; description: string }
+export interface GymCollectionItem {
+  id: string; name: string; task: string; robots: string[];
+  status: 'runnable' | 'listed'; environment: string; objective: string;
+  source: string | null; license: string | null; contributor: string | null;
+  catalog_id: string | null; gym_id: string | null; task_id: string | null;
+  skill: string | null; terrain: string | null; images: string[];
+}
+export interface GymCollection {
+  updated: string | null; notes: string; tasks: GymCollectionTask[];
+  total: number; runnable: number; listed: number;
+  groups: { id: string; label: string; description: string; gyms: GymCollectionItem[] }[];
+}
+
 export const skillsApi = {
   list: () => get<{ skills: SkillSummary[]; sync_ok: boolean; issues: string[] }>('/skills'),
   get: (name: string) => get<{ skill: SkillDetail }>(`/skills/${encodeURIComponent(name)}`).then((r) => r.skill),
@@ -1189,6 +1205,7 @@ export const keys = {
   skills: ['lab', 'skills'] as const,
   skill: (name: string) => ['lab', 'skill', name] as const,
   robots: ['robots'] as const,
+  gymCollection: (q: object) => ['gym-collection', q] as const,
   hangar: ['hangar'] as const,
   hangarClips: (robot: string) => ['hangar', 'clips', robot] as const,
   runs: (q: RunQuery) => ['runs', q] as const,

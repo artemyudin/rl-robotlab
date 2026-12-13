@@ -598,8 +598,13 @@ class MjlabWorker:
                          if experiment_file else {}),
                       **stage_settings.env_for(job)}
 
+        train_falls = core_launch.TrainFallRate()
+
         def on_line(line):
-            state["progress"].update(core_launch.parse_progress(line))
+            parsed = core_launch.parse_progress(line)
+            train_falls.feed(parsed)
+            parsed.pop("termination", None)
+            state["progress"].update(parsed)
 
         def on_tick():
             if time.time() - state["last_write"] < self.cfg.progress_write_s:
@@ -622,6 +627,9 @@ class MjlabWorker:
                 fields["mean_reward"] = progress["mean_reward"]
             if "mean_episode_length" in progress:
                 fields["mean_episode_length"] = progress["mean_episode_length"]
+            fall_rate = train_falls.value()
+            if fall_rate is not None:
+                fields["train_fall_rate"] = round(fall_rate, 4)
             newest = core_launch.latest_checkpoint(run_dirs)
             if newest and newest != state["checkpoint"]:
                 state["checkpoint"] = newest

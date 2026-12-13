@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import json
+import math
 from pathlib import Path
 import re
 
@@ -14,6 +15,8 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 ITERATION_RE = re.compile(r"Learning iteration\s+(\d+)\s*/\s*(\d+)")
 MEAN_REWARD_RE = re.compile(r"Mean (?:total )?reward:\s*(-?[\d.]+(?:e-?\d+)?)")
 EPISODE_LENGTH_RE = re.compile(r"Mean episode length:\s*(-?[\d.]+)")
+TERMINATION_RE = re.compile(r"Episode_Termination/(\w+):\s*(-?[\d.]+(?:e-?\d+)?)")
+TIMEOUT_TERMS = ("time_out",)
 FLAG_RE = re.compile(r"^--[a-z][a-z0-9_.-]*$")
 
 
@@ -294,7 +297,44 @@ def parse_progress(line):
     match = EPISODE_LENGTH_RE.search(line)
     if match:
         found["mean_episode_length"] = float(match.group(1))
+    match = TERMINATION_RE.search(line)
+    if match:
+        found["termination"] = (match.group(1), float(match.group(2)))
     return found
+
+
+class TrainFallRate:
+    """Fall rate during training, from the trainer's ``Episode_Termination/*`` lines.
+
+    mjlab logs, per iteration, how many envs each termination term reset. The
+    rate is the share of those that aren't time-outs (falls and out-of-bounds),
+    the same definition as an EVAL's ``fall_rate``, over the last ``window``
+    complete iterations. An iteration's block is complete when the next
+    ``Learning iteration`` header arrives, so the value lags by one iteration.
+    """
+
+    def __init__(self, window=10, timeout_terms=TIMEOUT_TERMS):
+        self.window = int(window)
+        self.timeout_terms = tuple(timeout_terms)
+        self.current = None
+        self.blocks = []
+
+    def feed(self, parsed):
+        if "iteration" in parsed:
+            if self.current:
+                self.blocks = (self.blocks + [self.current])[-self.window:]
+            self.current = {}
+        if "termination" in parsed and self.current is not None:
+            name, value = parsed["termination"]
+            if value >= 0 and math.isfinite(value):
+                self.current[name] = value
+
+    def value(self):
+        total = sum(sum(b.values()) for b in self.blocks)
+        if total <= 0:
+            return None
+        timeouts = sum(b.get(t, 0.0) for b in self.blocks for t in self.timeout_terms)
+        return (total - timeouts) / total
 
 
 EVAL_PROGRESS_PREFIX = "EVAL_PROGRESS "

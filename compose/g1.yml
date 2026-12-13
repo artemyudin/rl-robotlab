@@ -18,7 +18,7 @@ services:
       - ROBOT_TYPE=g1
       - DATABASE_NAME=robotaxi
       - MONGO_URL=${MONGO_URL:-mongodb://root:${MONGO_ROOT_PASSWORD:-example}@mongo:27017/}
-      - MJLAB_REGISTER=
+      - MJLAB_REGISTER=g1.tasks
       - WANDB_MODE=disabled
       - GALLIUM_DRIVER=d3d12
       - MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
