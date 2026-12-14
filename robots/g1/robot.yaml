@@ -32,7 +32,11 @@ supports:
   demos: false
   unity_clients: false
   reward_specs: false
-  live_view: false
+  live_view: true
+
+# Host port of the worker's on-demand viser view (rl_agent/mjlab_core/live_view.py),
+# published in compose/g1.yml; the run page's Live 3D view embeds it.
+live_view_port: 8091
 
 # Curriculum builder (rl_agent/curriculum). A warm start passes
 # --agent.resume, which restores the whole rsl_rl runner state, so carry is

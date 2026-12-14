@@ -57,6 +57,16 @@ def stairs_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
         "yaw": (-0.08, 0.08),
     }
 
+    # End the episode as a time-out before the far end of the floor. The 1 m
+    # border isn't walkable, so with mjlab's 0.3 m margin a robot that walked the
+    # whole lane stepped off the 32 m patch and fell (fell_over) 0.4 m before the
+    # bounds check: run 6b1f5ca6 model_5100 "fell" in 128/128 episodes, all at
+    # 28.3 m from spawn. 1.5 m stops it 27.5 m from spawn, ~0.5 m before the
+    # edge; sideways the limit (6.5 m) stays outside the walls (5.05 m).
+    # (The play config has no such term.)
+    if "out_of_terrain_bounds" in cfg.terminations:
+        cfg.terminations["out_of_terrain_bounds"].params["margin"] = 1.5
+
     cfg.curriculum.pop("terrain_levels", None)
     cfg.curriculum.pop("command_vel", None)
     if play:

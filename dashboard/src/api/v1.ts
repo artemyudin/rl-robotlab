@@ -25,6 +25,7 @@ import { mountLab } from './lab';
 import { mountInsights } from './weakness';
 import { mountSkills } from './skills';
 import { mountGymCollection } from './gym_collection';
+import { liveViewPort, mountLiveView } from './live_view';
 import { mountSystem, readLogChunk } from './system';
 import { clipsOf, heroClip, iso, learnStrip, stagesFor, taskLabel } from './hangar';
 
@@ -163,6 +164,7 @@ export function createApiV1(ctx: Context): express.Router {
       course_label: r.course_label || null,
       job_types: jobTypes(r, r.id),
       supports: r.supports || {},
+      live_view_port: liveViewPort(r),
     })),
   })));
 
@@ -925,6 +927,7 @@ export function createApiV1(ctx: Context): express.Router {
   mountLab(api, ctx, db);
   mountSkills(api);
   mountGymCollection(api, db);
+  mountLiveView(api, ctx, db);
   mountInsights(api, ctx, db);
   mountSystem(api, ctx, db, () => (ctx.desiredGyms ? ctx.desiredGyms() : {}));
 

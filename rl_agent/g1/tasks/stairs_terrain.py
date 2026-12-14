@@ -23,6 +23,11 @@ HALF_WIDTH = 5.0
 STAIR_RGBA = (0.8, 0.8, 0.83, 1.0)
 WALL_RGBA = (0.55, 0.56, 0.58, 1.0)
 FLOOR_RGBA = (0.35, 0.36, 0.38, 1.0)
+# Geom group the clip cameras don't draw (viewer geom_group renders 0-2). The side
+# walls go here: they still collide, but a side camera that ends up behind one
+# (robot drifted near it; eval clip 6b1f2e4b at step 500 was all wall) sees through.
+# The terrain ray-cast sensors only hit group 0, so this also keeps them off the scans.
+HIDDEN_GROUP = 3
 
 # Shift the XML course into a patch whose origin is the near corner.
 OFFSET_X = 4.0
@@ -30,13 +35,15 @@ OFFSET_Y = 7.0
 PATCH_SIZE = (32.0, 14.0)
 
 
-def _box(body, name, pos, size, rgba):
+def _box(body, name, pos, size, rgba, group=None):
     geom = body.add_geom(
         name=name,
         type=mujoco.mjtGeom.mjGEOM_BOX,
         size=size,
         pos=pos,
     )
+    if group is not None:
+        geom.group = group
     return TerrainGeometry(geom=geom, color=rgba)
 
 
@@ -90,12 +97,12 @@ class HumanoidBenchStairsTerrainCfg(SubTerrainCfg):
         geometries.append(_box(
             body, "hb_stair_wall_left",
             (OFFSET_X + 13.5, OFFSET_Y - 5.05, 2.0),
-            (15.5, 0.1, 2.0), WALL_RGBA,
+            (15.5, 0.1, 2.0), WALL_RGBA, group=HIDDEN_GROUP,
         ))
         geometries.append(_box(
             body, "hb_stair_wall_right",
             (OFFSET_X + 13.5, OFFSET_Y + 5.05, 2.0),
-            (15.5, 0.1, 2.0), WALL_RGBA,
+            (15.5, 0.1, 2.0), WALL_RGBA, group=HIDDEN_GROUP,
         ))
         geometries.append(_box(
             body, "hb_stair_wall_back",

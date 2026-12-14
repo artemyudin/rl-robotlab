@@ -17,6 +17,21 @@ export interface Robot {
   course_label: string | null;
   job_types: string[];
   supports: Record<string, boolean>;
+  /** Host port of the worker's on-demand viser view; null when the robot has none. */
+  live_view_port: number | null;
+}
+
+/** The robot's live 3D view: the run it was asked for and what its worker is showing. */
+export interface LiveView {
+  robot: string;
+  port: number | null;
+  job_id: string | null;
+  showing: string | null;
+  status: 'stopped' | 'starting' | 'waiting' | 'ready' | 'failed';
+  checkpoint: string | null;
+  error: string | null;
+  requested_at: string | null;
+  updated_at: string | null;
 }
 
 export type RunAction = 'pause' | 'resume' | 'cancel' | 'restart' | 'mark_done';
@@ -47,6 +62,7 @@ export interface Run {
   curriculum_stage_name: string | null;
   mean_reward: number | null;
   mean_episode_length: number | null;
+  train_fall_rate?: number | null;
   error: string | null;
   curriculum_run_id: string | null;
   cloned_from: string | null;
@@ -1024,6 +1040,9 @@ export const api = {
   compare: (runs: string[], models: string[]) =>
     get<CompareData>('/compare', { runs: runs.join(','), models: models.join(',') }),
   media: (id: string) => get<RunMedia>(`/runs/${id}/media`),
+  liveView: (robot: string) => get<LiveView>(`/live-view/${robot}`),
+  /** Ask the robot's worker to show `jobId`; renew while watching, it stops ~90 s after the last ask. */
+  watchLive: (robot: string, jobId: string) => post<LiveView>(`/live-view/${robot}`, { job_id: jobId }),
   logs: (id: string, offset?: number) => get<LogChunk>(`/runs/${id}/logs`, { offset }),
   models: (q: ModelQuery) =>
     get<ModelPage>('/models', {
@@ -1216,6 +1235,7 @@ export const keys = {
   compare: (runs: string[], models: string[]) => ['compare', runs, models] as const,
   allMetrics: (id: string) => ['metrics', id] as const,
   media: (id: string) => ['media', id] as const,
+  liveView: (robot: string) => ['live-view', robot] as const,
   queue: ['queue'] as const,
   launchOptions: (robot: string) => ['launch-options', robot] as const,
   models: (q: ModelQuery) => ['models', q] as const,
