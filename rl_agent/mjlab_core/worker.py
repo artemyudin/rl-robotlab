@@ -577,6 +577,10 @@ class MjlabWorker:
         offset = core_launch.iteration_offset(job)
         total = core_launch.positive_int(job, "max_iterations", lcfg.defaults)
         attempt = len(run_dirs)
+        # A restarted job forgets its run dirs, but they stay on disk; reusing a name
+        # makes find_run_dir pick the old dir before the new one exists.
+        while self.find_run_dir(core_launch.run_name(job, attempt)) is not None:
+            attempt += 1
         design = self.job_reward_design(job, resume)
         design_file = None
         if design:
