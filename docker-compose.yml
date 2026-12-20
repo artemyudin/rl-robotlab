@@ -258,6 +258,8 @@ services:
       - type: volume
         source: tmpdata
         target: /tmp
+    # npm start runs prestart: backend tsc, then dashboard/app -> app/dist
+    # when that gitignored bundle is missing (fresh clone / first install).
     command: sh -c "cd /dashboard && npm start"
 
   # ---- SMART-E agent -------------------------------------------------

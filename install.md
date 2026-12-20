@@ -428,7 +428,7 @@ do {
     Start-Sleep -Seconds 10
 } while ((Get-Date) -lt $deadline)
 if ($LASTEXITCODE -ne 0) { docker compose logs --no-color --tail 60 fly-brain; Write-Error 'fly-brain did not open port 50061 within 15 minutes'; exit 1 }
-if (-not (Wait-Port 80 5)) { Write-Output 'The dashboard is still starting (its first start runs npm install).' }
+if (-not (Wait-Port 80 10)) { Write-Output 'The dashboard is still starting (its first start runs npm install and builds the web app).' }
 ```
 
 ```verify powershell phase=container
@@ -440,6 +440,13 @@ if ($missing) { Write-Output "not running: $($missing -join ', ')"; exit 1 }
 foreach ($port in 10000, 80) {
     $c = New-Object Net.Sockets.TcpClient
     try { $c.Connect('127.0.0.1', $port) } catch { Write-Output "nothing answers on port $port"; exit 1 } finally { $c.Close() }
+}
+try {
+    $app = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1/app' -TimeoutSec 20
+    if ([int]$app.StatusCode -ne 200) { Write-Output "/app returned $($app.StatusCode)"; exit 1 }
+} catch {
+    Write-Output "/app did not return 200: $($_.Exception.Message)"
+    exit 1
 }
 ```
 

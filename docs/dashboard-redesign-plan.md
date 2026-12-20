@@ -196,8 +196,10 @@ npm run dev     # http://localhost:5173/app/, API and live socket proxied to the
 npm run build   # writes app/dist, which the dashboard serves at http://localhost/app/
 ```
 
-`app/dist` is a build output (git-ignored): build it on the host after pulling.
-Node modules stay host-side; the dashboard container only serves the files.
+`app/dist` is a build output (git-ignored). On `npm start`, the dashboard builds
+it when `app/dist/index.html` is missing, including on a fresh `docker compose up`.
+Host rebuilds remain the edit loop: `npm run build` writes `app/dist`, which the
+running container serves directly.
 
 ## 6. Delivery plan
 
@@ -227,7 +229,7 @@ Made (Nov 2026):
 
 Open:
 6. Auth / multi-user: not needed today; design URLs and APIs so it can be added.
-7. Building `app/dist` in the container (needs Linux node modules separate from the host's) vs keeping the host build.
+7. Building `app/dist` in the container (needs Linux node modules separate from the host's) vs keeping the host build. Done: `prestart` builds in a container-local temp dir when `app/dist` is missing; host builds still win when `dist` is already present.
 
 ## 8. Risks
 

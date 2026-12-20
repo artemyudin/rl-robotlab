@@ -3,11 +3,15 @@
 The dashboard (`dashboard/`, compose service `dashboard` on **`node:20`**, port
 80) is an Express server (`dashboard/src`) plus a React app
 (`dashboard/app`, served at **`/app`**). `npm start` runs `prestart`, which does
-`npm install` **only when `node_modules` is missing** and then always `tsc`, so
-a container restart is a fast offline compile (after bumping the base image, do
-a one-time `rm -rf node_modules && npm install` so ABI-sensitive deps rebuild).
-Server changes need a **dashboard container restart**; app changes need
-`cd dashboard/app; npm run build` and a browser reload.
+`npm install` **only when `node_modules` is missing**, always `tsc`, and builds
+`dashboard/app` into `app/dist` when that bundle is missing. The app build runs
+in a container-local temp directory so a Windows bind mount never has to host
+`npm install`. A later container restart is a fast offline compile when
+`app/dist` is already present (after bumping the base image, do a one-time
+`rm -rf node_modules && npm install` so ABI-sensitive deps rebuild).
+Server changes need a **dashboard container restart**; app source changes need
+a rebuild of `app/dist` (`cd dashboard/app; npm run build`, or delete
+`dashboard/app/dist` and restart the dashboard) and a browser reload.
 
 The app's pages: Home, Runs (queue, launch, per-run curves, logs and media),
 Compare, Models (and the leaderboard), Gyms (the collection, grouped by task),
